@@ -159,6 +159,8 @@ start() {
         mount -t ext4 -o ro /dev/disk/by-partlabel/super /vendor 2>/dev/null || { eerror "vendor image (super partition) not found: flash super.img"; return 0; }
     fi
     mountpoint -q /lib/firmware/qcom/sm8250/realme/bitra || mount --bind /vendor/firmware/qcom/sm8250/realme/bitra /lib/firmware/qcom/sm8250/realme/bitra
+    mkdir -p /lib/firmware/qcom/sdx55m
+    mountpoint -q /lib/firmware/qcom/sdx55m || mount --bind /vendor/firmware/qcom/sdx55m /lib/firmware/qcom/sdx55m   # modem images (sbl1.mbn: loaded by the kernel via BHI)
     mount --bind /vendor/sensors/config $q/sensors/config
     mount --bind /vendor/sensors/sns_reg_config $q/sensors/sns_reg.conf
     # the DSPs probe long before this mount and stay offline when their firmware is missing: start them now (ADSP: audio, SLPI: sensors)
@@ -168,7 +170,7 @@ start() {
     return 0
 }
 stop() {
-    for m in /usr/share/qcom/sm8250/realme/bitra/sensors/sns_reg.conf /usr/share/qcom/sm8250/realme/bitra/sensors/config /lib/firmware/qcom/sm8250/realme/bitra; do umount $m 2>/dev/null; done
+    for m in /lib/firmware/qcom/sdx55m /usr/share/qcom/sm8250/realme/bitra/sensors/sns_reg.conf /usr/share/qcom/sm8250/realme/bitra/sensors/config /lib/firmware/qcom/sm8250/realme/bitra; do umount $m 2>/dev/null; done
     return 0
 }
 """

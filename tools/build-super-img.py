@@ -6,6 +6,7 @@
 --rom-zip       the realme full package (IMAGES/vendor.img + IMAGES/odm.img + RADIO/modem.img)
 --firmware-zip  optional realme firmware zip (firmware-update/modem.img); its DSP set is used instead of the one in the ROM package
 Layout (docs/38; mounted read-only by the initramfs, then bound by the rootfs):
+  firmware/qcom/sdx55m/                modem images (sbl1.mbn, qdsp6sw.mbn, apps.mbn, ...) for the Sahara server
   firmware/qcom/sm8250/realme/bitra/   adsp, cdsp, slpi sets (from modem.img) + a650_zap (GPU, from vendor)
   sensors/config/*.json                all sensor config JSONs (vendor + odm), not pruned
   sensors/sns_reg_config               default registry template
@@ -68,6 +69,14 @@ def main():
         bf.vendor_from_image(modem, stage, ["adsp", "cdsp", "slpi"])
         for f in (stage / bf.VENDOR_DIR).iterdir():
             shutil.copy2(f, tree / FWDIR / f.name)
+        # SDX55M modem images (served to the modem by tools/modem-sahara.py; sbl1.mbn also goes to the kernel through BHI): image/sdx55m/* of modem.img
+        (tree / "firmware/qcom/sdx55m").mkdir(parents=True)
+        mdm = tmp / "mdm"
+        subprocess.run([bf.sevenzip(), "x", "-y", f"-o{mdm}", str(modem), "image/sdx55m/*"], capture_output=True)   # 7z's "unexpected end" note is harmless
+        if not (mdm / "image/sdx55m/sbl1.mbn").exists():
+            sys.exit("image/sdx55m/sbl1.mbn not found in modem.img")
+        for f in sorted((mdm / "image/sdx55m").iterdir()):
+            shutil.copy2(f, tree / "firmware/qcom/sdx55m" / f.name)
         # vendor + odm (erofs, Android sparse)
         for part in ("vendor", "odm"):
             img = tmp / f"{part}.img"; from_zip(a.rom_zip, f"IMAGES/{part}.img", img)
