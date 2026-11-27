@@ -23,7 +23,8 @@ Status today (docs/27): **not working**. `pcie2`/`pcie2_phy` are disabled in our
 **Phase 4 - services.** ModemManager + NetworkManager: SMS, then mobile data (rmnet over MHI, IPA not needed unless required), then calls: **voice needs the q6voice path (not in mainline)**, likely out of scope for the first version; VoLTE/IMS later (docs/20 section 3). GNSS after the modem works. Gate per feature, documented in docs/27.
 **Phase 5 - production.** Real EFS partitions instead of snapshots, suspend/resume with the modem, power use, packaging in the Debian/Fedora recipes (docs/37) and `super.img` if modem firmware must ship (marked proprietary as the other vendor files).
 
-## Open questions for the owner
-- Are calls required for the first cellular milestone, or are SMS and mobile data enough (voice is the hardest part)?
-- Is a SIM with data available for testing, and which operator and bands (India: bands and VoLTE-only networks mean calls need IMS)?
-- OK to use dm snapshots over the live EFS partitions during bring-up, with the backups verified first?
+## Owner's answers (2026-11-27)
+- **Calls are required** for the cellular milestone (so the voice path and, depending on the operator, IMS/VoLTE are in scope; q6voice or an equivalent is a must-have, not optional).
+- A SIM with data is available for testing (operator and bands still to be noted here).
+- **Device-mapper snapshots over the live EFS partitions are approved** for bring-up (backups verified 2026-11-27: all nine modem-related images pass their sha256).
+- **Phone, SMS and contacts apps** installed on the phone and in the image builder: GNOME Calls (`calls`), Chatty (`chatty`, SMS/MMS), GNOME Contacts, ModemManager (enabled), callaudiod, feedbackd, `phosh-mobile-settings`, plus the modem userland `qmi-utils`/`libqmi`, `rmtfs`, `qrtr`, `tqftpserv` (installed, services not enabled until the modem comes up). They show no modem until Phase 3.

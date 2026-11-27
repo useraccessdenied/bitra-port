@@ -23,7 +23,8 @@ OUT = Path(os.environ.get("MAINLINE_OUT", BITRA / "roms/mainline/out"))
 FW_ROOT = Path(os.environ.get("FIRMWARE_DIR", "/usr/lib/firmware"))
 FW_FILES = ["regulatory.db", "regulatory.db.p7s", "ath11k/QCA6390/hw2.0/amss.bin", "ath11k/QCA6390/hw2.0/m3.bin",
             "ath11k/QCA6390/hw2.0/board-2.bin", "qca/htbtfw20.tlv", "qca/htnv20.bin"]
-PACKAGES = ["alpine-base", "busybox-extras", "openssh", "iw", "wpa_supplicant", "e2fsprogs", "e2fsprogs-extra", "bash", "bluez", "bluez-btmgmt", "dbus",
+PACKAGES = ["calls", "chatty", "gnome-contacts", "modemmanager", "callaudiod", "qmi-utils", "libqmi", "rmtfs", "qrtr", "tqftpserv", "phosh-mobile-settings",   # phone, SMS, contacts + the modem stack (docs/39; rmtfs/qrtr services are not enabled until the modem works)
+            "alpine-base", "busybox-extras", "openssh", "iw", "wpa_supplicant", "e2fsprogs", "e2fsprogs-extra", "bash", "bluez", "bluez-btmgmt", "dbus",
             "wireless-regdb", "nano", "htop", "util-linux", "kbd", "curl", "i2c-tools", "evtest", "python3",
             # graphical session (docs/29): sway + Mesa (freedreno/turnip) + seat/udev stack
             "sway", "seatd", "foot", "grim", "wlr-randr", "swaybg", "mesa-dri-gallium", "mesa-egl", "mesa-gles", "mesa-gbm",
@@ -409,7 +410,7 @@ def inner(a):
 
     for svc, lvl in [("devfs", "sysinit"), ("dmesg", "sysinit"), ("udev", "sysinit"), ("udev-trigger", "sysinit"), ("hwdrivers", "sysinit"), ("udev-postmount", "default"), ("elogind", "default"), ("polkit", "default"), ("tinydm", "default"), ("networkmanager", "default"),
                      ("hostname", "boot"), ("bitra-time", "boot"), ("bitra-pstore", "boot"), ("sysctl", "boot"), ("bootmisc", "boot"), ("syslog", "boot"),
-                     ("bitra-growfs", "boot"), ("bitra-vendor", "sysinit"), ("bitra-persist", "boot"), ("bitra-wifi-board", "boot"), ("bluetooth", "default"), ("bitra-net", "default"), ("bitra-telnetd", "default"), ("bitra-udhcpd", "default"), ("bitra-diag", "default"), ("sshd", "default"), ("dbus", "default"), ("hexagonrpcd-sdsp", "default"), ("bitra-sensors", "default"),
+                     ("bitra-growfs", "boot"), ("bitra-vendor", "sysinit"), ("bitra-persist", "boot"), ("bitra-wifi-board", "boot"), ("bluetooth", "default"), ("bitra-net", "default"), ("bitra-telnetd", "default"), ("bitra-udhcpd", "default"), ("bitra-diag", "default"), ("sshd", "default"), ("dbus", "default"), ("hexagonrpcd-sdsp", "default"), ("modemmanager", "default"), ("bitra-sensors", "default"),
                      ("mount-ro", "shutdown"), ("killprocs", "shutdown"), ("savecache", "shutdown")]:
         if RELEASE and svc in TEST_ONLY_SERVICES:
             continue   # release: no USB-NCM link, telnet shell, DHCP server or diagnostics on the panel; test images keep them
