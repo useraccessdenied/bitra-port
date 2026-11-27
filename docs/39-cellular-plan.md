@@ -49,6 +49,18 @@ Sources: `drivers/esoc/` (esoc-mdm-4x.c, esoc-mdm-pon.c, esoc-mdm-drv.c), `drive
 - **Test steps (ssh over Wi-Fi/tailscale):** (1) `ls /sys/bus/spmi/devices/*/` for `power_on`/`status`, `dmesg | grep -i -E "pcie|sdx55m"` (PCIe2 "Phy link never came up" is expected before the modem is powered); (2) `cat .../status` (all four lines low, PON subtype read proves SPMI USID 8 is reachable); (3) `echo 1 > .../power_on` and read the log (MDM2AP_STATUS high or timeout); (4) rebind the PCIe controller (`echo 1c10000.pcie > /sys/bus/platform/drivers/qcom-pcie/unbind` then `bind`) so it resets and trains; (5) `lspci`, `dmesg | grep -i mhi`, `ls /dev/mhi*`. Gate: the modem enumerates on PCIe/MHI (boot ROM/EDL), no reset of the phone.
 - **Risks to watch:** a wrong PON write only affects the modem's PMIC (separate from the AP's), but the SPMI access itself could hang the bus on a bad USID; stop at the first SPMI error. The modem is never powered at boot. No flash writes at all in this phase; `rmtfs` stays off.
 
+## Phase 1 results (2026-11-27, RAM boot of `test-boot-2`, no flash writes, `power_on` NOT used)
+- `qcom-ext-sdx55m 0-08` bound: **SPMI USID 8 is reachable from the AP** (`pon_subtype=0x04`, GEN2 PON; `s2_ctl=0x04`, `s2_ctl2=0x80`; all four handshake GPIOs read 0).
+- **The modem is already on PCIe2 at boot**: `qcom-pcie 1c10000.pcie: PCIe Gen.3 x2 link up` at 2.26 s, `pci 0002:01:00.0: [17cb:0306] class 0xff0000`, subsystem `17cb:010c` (the stock DT's `mdm-link-info "0306_02.01.00"`). The bootloader powers it before the kernel starts; our kernel did nothing to it.
+- `mhi_pci_generic` bound (`MHI PCI device found: foxconn-sdx55`, the table entry for subsystem `17cb:010c`, config `modem_foxconn_sdx55_config` with SAHARA channels 2/3), `mhi1` was created and logged `No firmware image defined or !sbl_size`: the modem sits in its boot ROM (PBL) waiting for firmware. The `mhi0` messages belong to the Wi-Fi chip. MHI debugfs is not built (`CONFIG_MHI_BUS_DEBUG`), so states are visible only in dmesg.
+- **Gate met:** the modem enumerates on PCIe/MHI in its boot ROM without a reset. Phase 2 can start without the SPMI reset; the reset path stays available for recovery after a crash.
+
+## Phase 2 plan (firmware push)
+1. `pci_generic.c`: give this phone's entry (`17cb:0306` subsystem `17cb:010c`, shared with Foxconn T99W175 modules, which are flash based) the SBL firmware name `qcom/sdx55m/sbl1.mbn`, so the kernel loads `sbl1.mbn` through BHI (fork-only change, not upstreamable as is; the firmware file comes from the owner's `modem.img` through `super.img`).
+2. A small MHI client driver for the SAHARA channels (2/3) that exposes `/dev/mhi_sahara` (read/write), because mainline has no Sahara client for this (only `qaic` has its own).
+3. `tools/modem-sahara.py`: the Sahara protocol over that device (hello, read_data/read_data64, end_transfer, done), serving images from `image/sdx55m/` and logging every request (image id, offset, length) so the id-to-file table can be established from the real traffic.
+4. Gate: the modem boots to its normal MHI state and exposes QMI channels over QRTR.
+
 ## Owner's answers (2026-11-27)
 - **Calls are required** for the cellular milestone (so the voice path and, depending on the operator, IMS/VoLTE are in scope; q6voice or an equivalent is a must-have, not optional).
 - A SIM with data is available for testing (operator and bands still to be noted here).
