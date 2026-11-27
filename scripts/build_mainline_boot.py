@@ -319,6 +319,7 @@ if rest[:1] in (["--release"], ["--test"]):
     rest = rest[1:]
 if rest[:1] == ["--cmdline-extra"]:
     extra = rest[1]
+extra = (extra + " " + os.environ.get("BITRA_CMDLINE_APPEND", "")).strip()   # experiments: BITRA_CMDLINE_APPEND="iommu.passthrough=1"
 sys.argv = ["x", "--kernel", str(MAIN / "Image.gz"), "--dtb", str(BITRA / "releases/droidian-kernel/dtb"),
             "--out", str(ROOT / "releases"), "--boot-name", name + ".img",
             "--cmdline-extra", extra]
