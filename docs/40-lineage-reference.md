@@ -7,6 +7,7 @@ The phone runs a working LineageOS A16 debug build (`android/`: `ro.debuggable=1
 | sensors | `lineage-reference/sensors.md` | no barometer/SAR/hall on this phone; sensor start 3.4 s on Android vs 47-118 s on mainline: registry mismatch (sns_reg.conf `version=10`, config mtimes 1230768000, vendor/odm in two dirs); magnetometer bias risk |
 | audio | `lineage-reference/audio.md` | top mic AMIC5 uses MIC BIAS3 (we had BIAS4); bias 2.7 V; TX port map `<2 3 4 5>`; earpiece = top TFA9874 receiver profile; calls go through the ADSP voice session + `voice_mhi` (MHI channel 80, mailbox memory) |
 | camera | `lineage-reference/camera.md` | S5KGW1 64 MP (CCI0 0x2d), IMX471 front (driver in our fork), Hi-846 UW, OV02B10 macro; PM8008 rails; camss = raw capture only, libcamera soft ISP; draft DT (untested) |
+| calls (audio) | `lineage-reference/audio-calls.md` | live-call capture: voice session VoiceMMode1 (vsid 0x11C05000) through the ADSP; earpiece = TFA selector 2 + receiver profile, speaker = selector 3 + swapped mics + mic gain 8, Bluetooth via SLIM_7 16 kHz; mixer sequences and a draft UCM verb; kernel work: q6voice, voice front end, `voice_mhi` (MHI ch 80 offload + mailbox, 0x1333B) |
 | everything else | `lineage-reference/dt-gap.md` | haptics irq gpio 47 (not 118), panel vout gpio 125, prime core OPP 3187200, board thermistors/ADC-TM missing, PM8009 absent (delete), flash on two PM8150L channels, GNSS lives in the SDX55M modem (QMI LOC) |
 
 ## First experiments (all DT/config level unless noted; RAM boots only)
@@ -15,3 +16,5 @@ The phone runs a working LineageOS A16 debug build (`android/`: `ro.debuggable=1
 3. DT fixes: haptics irq gpio47, panel `vout-gpios` gpio125 (confirm it is an output/high first; gpio debugfs is not usable), prime OPP 3187200 kHz, remove the PM8009 regulators and `/qca639x`, flash `led-sources = <1>, <2>`, remove the TFA `reset-gpios`.
 4. Modem: `tools/modem-tftp.py` (TFTP instance 3), docs/39.
 5. Camera: PM8008 + CCI + IMX471 probe (camera.md bring-up order); sensor-module files from the Lineage install are needed for lane counts and addresses.
+
+6. Tools used for the captures: `tools/alsa-watch.c` (freestanding ALSA mixer watcher, aarch64 static; build recipe in its header and docs/40), `tools/lineage-survey.py`. Caveat from the call capture: write-only voice controls (`Voice Tx Mute`, `Voice Rx Gain`) cannot be read back, a follow-up with dynamic debug on q6voice would show them.
