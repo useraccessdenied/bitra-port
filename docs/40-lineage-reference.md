@@ -5,6 +5,7 @@ The phone runs a working LineageOS A16 debug build (`android/`: `ro.debuggable=1
 | block | report | headline |
 |---|---|---|
 | sensors | `lineage-reference/sensors.md` | no barometer/SAR/hall on this phone; sensor start 3.4 s on Android vs 47-118 s on mainline: registry mismatch (sns_reg.conf `version=10`, config mtimes 1230768000, vendor/odm in two dirs); magnetometer bias risk |
+| sensors (live) | `lineage-reference/sensors-live.md` | live capture of every sensor: values, axes (Android frame), proximity/ALS thresholds, all triggers fire, rear ALS mn29005, large magnetometer offset |
 | audio | `lineage-reference/audio.md` | top mic AMIC5 uses MIC BIAS3 (we had BIAS4); bias 2.7 V; TX port map `<2 3 4 5>`; earpiece = top TFA9874 receiver profile; calls go through the ADSP voice session + `voice_mhi` (MHI channel 80, mailbox memory) |
 | camera | `lineage-reference/camera.md` | S5KGW1 64 MP (CCI0 0x2d), IMX471 front (driver in our fork), Hi-846 UW, OV02B10 macro; PM8008 rails; camss = raw capture only, libcamera soft ISP; draft DT (untested) |
 | camera (live) | `lineage-reference/camera-live.md` | live capture: per-sensor CCI master, I2C address, CSIPHY index, C-PHY/D-PHY lanes, reset/MCLK GPIOs, power order, EEPROM addresses, VCM 0x0c (unidentified IC) |
