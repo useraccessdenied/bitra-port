@@ -1,0 +1,17 @@
+# 40 - LineageOS as the reference system (2026-11-28)
+
+The phone runs a working LineageOS A16 debug build (`android/`: `ro.debuggable=1`, adb root through the bitra-agent, debugfs, MHI/ESOC debug, SELinux permissive). It is used as ground truth for everything we did by trial and error on mainline. Method: `tools/lineage-survey.py` (device tree, dumpsys, vendor configs, boot-time `strace` of the HAL and modem daemons through init rc wrappers, kernel logs; the debugfs `gpio` file resets this phone: never read it), then one static analysis per block. Raw data (device tree, traces, camera libraries, per-unit calibration and serial files) stays on the workstation only; the reports below contain the derived facts. Modem findings are in docs/39.
+
+| block | report | headline |
+|---|---|---|
+| sensors | `lineage-reference/sensors.md` | no barometer/SAR/hall on this phone; sensor start 3.4 s on Android vs 47-118 s on mainline: registry mismatch (sns_reg.conf `version=10`, config mtimes 1230768000, vendor/odm in two dirs); magnetometer bias risk |
+| audio | `lineage-reference/audio.md` | top mic AMIC5 uses MIC BIAS3 (we had BIAS4); bias 2.7 V; TX port map `<2 3 4 5>`; earpiece = top TFA9874 receiver profile; calls go through the ADSP voice session + `voice_mhi` (MHI channel 80, mailbox memory) |
+| camera | `lineage-reference/camera.md` | S5KGW1 64 MP (CCI0 0x2d), IMX471 front (driver in our fork), Hi-846 UW, OV02B10 macro; PM8008 rails; camss = raw capture only, libcamera soft ISP; draft DT (untested) |
+| everything else | `lineage-reference/dt-gap.md` | haptics irq gpio 47 (not 118), panel vout gpio 125, prime core OPP 3187200, board thermistors/ADC-TM missing, PM8009 absent (delete), flash on two PM8150L channels, GNSS lives in the SDX55M modem (QMI LOC) |
+
+## First experiments (all DT/config level unless noted; RAM boots only)
+1. Audio: AMIC5 -> MIC BIAS3, micbias1/3 2.7 V, `qcom,tx-port-mapping = <2 3 4 5>` (docs/31 had tested the port map with the wrong bias).
+2. Sensors: serve `sns_reg.conf` `version=10`, config mtimes 1230768000, vendor and odm configs in separate trees; time with `tools/sensor-timeline.sh`.
+3. DT fixes: haptics irq gpio47, panel `vout-gpios` gpio125 (confirm it is an output/high first; gpio debugfs is not usable), prime OPP 3187200 kHz, remove the PM8009 regulators and `/qca639x`, flash `led-sources = <1>, <2>`, remove the TFA `reset-gpios`.
+4. Modem: `tools/modem-tftp.py` (TFTP instance 3), docs/39.
+5. Camera: PM8008 + CCI + IMX471 probe (camera.md bring-up order); sensor-module files from the Lineage install are needed for lane counts and addresses.
