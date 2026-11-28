@@ -36,9 +36,20 @@ cat $M/status
 dmesg | cut -c1-190 | tail -50
 grep -i "0002:01:00.0" /proc/interrupts; ls /dev | grep -i -E "wwan|firehose"; ls /sys/bus/mhi/devices
 echo DONE
-# serve the modem's image requests (retry while the SAHARA channel start completes)
+# serve the modem's image requests (retry while the SAHARA channel start completes). The loop ends when the modem leaves SBL (channel gone, exit 0).
+(
 for i in $(seq 1 20); do
   python3 /usr/local/share/bitra-modem/modem-sahara.py --images /var/lib/bitra-modem/images --dev /dev/wwan0firehose0 >> /tmp/sahara.out 2>&1 && break
   sleep 3
 done
 echo SAHARA-END >> /tmp/sahara.out
+) &
+# mission mode: the SAHARA port goes away and the EFS channel (MHI 10/11) appears as the next firehose port: EFS-sync server (Sahara memory-debug; saves
+# files under /var/lib/bitra-modem/sync, never a partition)
+(
+for i in $(seq 1 3000); do dmesg | grep -q "Processing Mission Mode" && break; sleep 0.2; done
+sleep 1
+for i in $(seq 1 100); do [ -c /dev/wwan0firehose0 ] && break; sleep 0.2; done
+ls -la /dev/wwan* > /tmp/efs.out 2>&1
+python3 /usr/local/share/bitra-modem/modem-sahara.py --efs --dev /dev/wwan0firehose0 >> /tmp/efs.out 2>&1
+) &

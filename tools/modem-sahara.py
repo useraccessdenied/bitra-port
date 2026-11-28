@@ -13,8 +13,9 @@ import argparse, glob, os, struct, sys, time
 
 HELLO, HELLO_RESP, READ_DATA, END_TRANSFER, DONE, DONE_RESP, RESET, RESET_RESP, MEM_DEBUG, MEM_READ, CMD_READY, SWITCH_MODE, EXECUTE, EXECUTE_RESP, EXECUTE_DATA = range(1, 16)
 READ_DATA64 = 0x12
+MEM_DEBUG64, MEM_READ64 = 0x10, 0x11
 NAMES = {1: "HELLO", 2: "HELLO_RESP", 3: "READ_DATA", 4: "END_TRANSFER", 5: "DONE", 6: "DONE_RESP", 7: "RESET", 8: "RESET_RESP", 9: "MEMORY_DEBUG",
-         10: "MEMORY_READ", 11: "CMD_READY", 12: "SWITCH_MODE", 13: "EXECUTE", 14: "EXECUTE_RESP", 15: "EXECUTE_DATA", 0x12: "READ_DATA64", 0x11: "RESET_STATE?"}
+         10: "MEMORY_READ", 11: "CMD_READY", 12: "SWITCH_MODE", 13: "EXECUTE", 14: "EXECUTE_RESP", 15: "EXECUTE_DATA", 0x10: "MEMORY_DEBUG64", 0x11: "MEMORY_READ64", 0x12: "READ_DATA64"}
 # image id -> candidate file names in image/sdx55m (stock libmdmimgload.so table "id:path"; ids 16/17/20 are the efs placeholders of the stock ks example)
 IMAGES = {6: ["apps.mbn"], 34: ["mdmddr.mbn"], 8: ["qdsp6sw.mbn"], 16: ["efs1.bin"], 17: ["efs2.bin"], 20: ["efs3.bin"], 21: ["sbl1.mbn"], 23: ["aop.mbn"], 25: ["tz.mbn"],
           29: ["acdb.mbn"], 33: ["hyp.mbn"], 36: ["multi_image_qti.mbn"], 37: ["multi_image.mbn"], 38: ["xbl_config.elf", "xbl_cfg.elf"],
@@ -27,8 +28,9 @@ def log(*a):
 
 
 class Sahara:
-    def __init__(self, fd, images, listen_only=False):
+    def __init__(self, fd, images, listen_only=False, sync_dir=None, prefix="", loop=False, efs=False):
         self.fd, self.dir, self.listen_only = fd, images, listen_only
+        self.sync_dir, self.prefix, self.loop, self.efs = sync_dir, prefix, loop, efs
         self.files, self.sent = {}, {}
 
     def find(self, iid):
@@ -38,12 +40,55 @@ class Sahara:
                 return p
         return None
 
+    def mem_read(self, addr, length, wide):
+        """Sahara MEMORY_READ: ask the device for `length` bytes at `addr`, collect the raw reply."""
+        if wide:
+            self.send(struct.pack("<IIQQ", MEM_READ64, 24, addr, length))
+        else:
+            self.send(struct.pack("<IIII", MEM_READ, 16, addr, length))
+        buf = b""
+        while len(buf) < length:
+            chunk = os.read(self.fd, 0x10000)
+            if not chunk:
+                break
+            buf += chunk
+        return buf
+
+    def memdebug(self, addr, length, wide):
+        """The device offers a memory table (EFS sync / DDR training data): read the table, then every region, and save each region as a file named by the
+        device under sync_dir (prefix + sanitised name). Files only, never a partition."""
+        tbl = self.mem_read(addr, length, wide)
+        esz = 64 if wide else 52
+        fmt = "<QQQ20s20s" if wide else "<III20s20s"
+        for i in range(len(tbl) // esz):
+            pref, base, ln, desc, name = struct.unpack_from(fmt, tbl, i * esz)
+            desc, name = desc.split(b"\0")[0].decode("latin1"), name.split(b"\0")[0].decode("latin1")
+            log(f"MEMORY table[{i}] save_pref {pref} base {base:#x} length {ln} desc '{desc}' file '{name}'")
+            if not ln or not name or not self.sync_dir:
+                continue
+            data = b""
+            while len(data) < ln:
+                data += self.mem_read(base + len(data), min(ln - len(data), 0x100000), wide)
+                if not data:
+                    break
+            fn = os.path.basename(name.replace("/", "_")) or "unnamed"
+            os.makedirs(self.sync_dir, exist_ok=True)
+            tmp = os.path.join(self.sync_dir, self.prefix + fn + ".part")
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, os.path.join(self.sync_dir, self.prefix + fn))
+            log(f"saved {len(data)} bytes to {os.path.join(self.sync_dir, self.prefix + fn)}")
+        self.send(struct.pack("<II", RESET, 8))
+
     def send(self, data):
         os.write(self.fd, data)
 
     def run(self):
         while True:
-            pkt = os.read(self.fd, 0x10000)
+            try:
+                pkt = os.read(self.fd, 0x10000)
+            except OSError as e:
+                log("channel gone:", e); return 0
             if not pkt:
                 log("device closed the channel"); return 0
             cmd, ln = struct.unpack_from("<II", pkt)
@@ -55,7 +100,7 @@ class Sahara:
             if cmd == HELLO:
                 ver, compat, maxcmd, mode = struct.unpack_from("<IIII", pkt, 8)
                 log(f"HELLO version {ver} compat {compat} max command packet {maxcmd} mode {mode}")
-                self.send(struct.pack("<IIIIIIIIIIII", HELLO_RESP, 0x30, ver, compat, 0, 0, 0, 0, 0, 0, 0, 0))
+                self.send(struct.pack("<IIIIIIIIIIII", HELLO_RESP, 0x30, ver, compat, 0, mode if self.efs else 0, 0, 0, 0, 0, 0, 0))
             elif cmd in (READ_DATA, READ_DATA64):
                 if cmd == READ_DATA:
                     iid, off, length = struct.unpack_from("<III", pkt, 8)
@@ -83,13 +128,17 @@ class Sahara:
                 log(f"DONE_RESP image_tx_status {st} ({'complete' if st == 1 else 'pending: next image/stage'})")
                 if st == 1:
                     log("all images transferred:", self.sent); return 0
+            elif cmd == MEM_DEBUG:
+                self.memdebug(*struct.unpack_from("<II", pkt, 8), False)
+            elif cmd == MEM_DEBUG64:
+                self.memdebug(*struct.unpack_from("<QQ", pkt, 8), True)
             elif cmd == CMD_READY:
                 log("CMD_READY: switching the modem back to image-transfer mode")
                 self.send(struct.pack("<III", SWITCH_MODE, 12, 0))
             elif cmd == RESET_RESP:
-                log("RESET_RESP"); return 0
-            elif cmd == MEM_DEBUG:
-                log("MEMORY_DEBUG: the modem crashed and offers a dump; not handled"); return 4
+                log("RESET_RESP")
+                if not self.loop:
+                    return 0
             else:
                 log("unhandled command, ignoring")
 
@@ -120,6 +169,8 @@ def selftest():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dev"); ap.add_argument("--images", default="/lib/firmware/qcom/sdx55m")
+    ap.add_argument("--sync-dir", default="/var/lib/bitra-modem/sync"); ap.add_argument("--prefix", default="mdm1")
+    ap.add_argument("--efs", action="store_true", help="EFS sync channel (mission mode): echo the device mode, loop forever")
     ap.add_argument("--listen-only", action="store_true"); ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -129,7 +180,7 @@ def main():
         sys.exit("no /dev/wwan*firehose* port (is mhi_wwan_ctrl loaded and the modem in SBL?)")
     fd = os.open(dev, os.O_RDWR)
     log("serving", a.images, "on", dev, "(listen-only)" if a.listen_only else "")
-    sys.exit(Sahara(fd, a.images, a.listen_only).run())
+    sys.exit(Sahara(fd, a.images, a.listen_only, a.sync_dir, a.prefix, a.efs, a.efs).run())
 
 
 main()
