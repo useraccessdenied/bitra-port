@@ -17,7 +17,7 @@ workstation; this page holds the derived facts. Everything below is the stock Ca
 Notes
 - EEPROM addresses 0x50/0x51/0x52/0x54 are all distinct, so no address clash on one CCI bus (M0 has 0x2d, 0x3d, 0x0c, 0x50, 0x52; M1 has 0x22, 0x10, 0x51, 0x54).
 - Bus speed: stock uses fast mode for the main EEPROM (mode 3, 1 MHz) and mode 1 (fast, 400 kHz) for the others; sensor writes mix modes.
-- Only the main sensor goes through the C-PHY data-rate path (`cam_csiphy_cphy_data_rate_config`, three register sets for the three trios: 0x144/0x15c/0x16c, 0x344/0x35c/0x36c, 0x544/0x55c/0x56c, plus 0x9b4/0xab4/0xbb4). Mainline camss for SM8250 has no C-PHY support in the version of the fork: the main camera is therefore blocked on camss C-PHY, the other three are plain D-PHY.
+- Only the main sensor goes through the C-PHY data-rate path (`cam_csiphy_cphy_data_rate_config`, three register sets for the three trios: 0x144/0x15c/0x16c, 0x344/0x35c/0x36c, 0x544/0x55c/0x56c, plus 0x9b4/0xab4/0xbb4). The fork's camss already has C-PHY code in `camss-csiphy-3ph-1-0.c` and the CSID (generation-specific, untested on SM8250 here), so the main camera is not blocked by missing infrastructure; it still needs a sensor driver.
 - The Hi-846 and IMX471 never ran concurrently with the main sensor in a way that changes any of this; the macro sensor ran alone.
 
 ## Power-up sequences (order as executed by the stock sensor driver; seq types 1 VANA, 2 VDIG, 3 VIO, 4 VAF; rail names/voltages are in `camera.md` 1.2/1.3)
@@ -45,5 +45,5 @@ Driven through the PMIC flash class (`cam_flash_pmic_*`, led trigger packets); t
 ## What changes for the mainline plan (`camera.md` section 5)
 1. First light: **IMX471 (front)** is the right first target: D-PHY 4 lanes, driver in the fork, CCI M1 address 0x10, reset GPIO 76, MCLK2 (GPIO 96), rails VANA/VDIG/VIO. Fill `data-lanes = <1 2 3 4>` and use the PHY index 4 (CSIPHY4 on the stock side; mainline csiphy index follows the camss DT order).
 2. Hi-846 next (4 lanes, CSIPHY0, CCI M1 0x22, reset GPIO 78, MCLK1).
-3. OV02B10 (no driver in the fork) and the main S5KGW1 (no driver, C-PHY) are later; the main needs C-PHY in camss plus a sensor driver.
+3. OV02B10 (no driver in the fork) and the main S5KGW1 (no driver, C-PHY) are later; the main needs a new S5KGW1 sensor driver and a working C-PHY path (code exists in camss, untested).
 4. EEPROM nodes: the four addresses above, `st,24c64`-style (`atmel,24c64`/`24c128`) with the right size; only needed for calibration, not for streaming.
