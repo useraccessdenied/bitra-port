@@ -15,6 +15,17 @@ fi
 insmod gnss.ko; insmod wwan.ko; insmod mhi_wwan_ctrl.ko
 dmesg -C
 echo "file drivers/bus/mhi/* +p" > /sys/kernel/debug/dynamic_debug/control
+rc-service modemmanager stop >/dev/null 2>&1
+qrtr-cfg 1
+nohup python3 /usr/local/share/bitra-modem/modem-rmtfs-probe.py --seconds 400 > /tmp/probe.out 2>&1 &
+nohup tqftpserv > /tmp/tqftpserv.out 2>&1 &
+# QMI over QRTR (node 3 = the modem's MPSS) as soon as its services appear
+( for i in $(seq 1 3000); do qrtr-lookup 2>/dev/null | grep -q "Device Management" && break; sleep 0.1; done
+  date; sleep 5
+  for q in --dms-get-ids --dms-get-operating-mode --uim-get-card-status; do echo "== $q"; timeout 20 qmicli -d qrtr://3 $q 2>&1 | head -25; done
+  echo "== set online"; date; timeout 30 qmicli -d qrtr://3 --dms-set-operating-mode=online 2>&1 | head -5
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 5; date +%T; timeout 10 qmicli -d qrtr://3 --nas-get-serving-system 2>&1 | grep -E "Registration|CS:|PS:|Selected network|MCC|MNC|description|\[0\]|error"; timeout 10 qmicli -d qrtr://3 --nas-get-signal-strength 2>&1 | grep -E "Network|error" | head -2; done ) > /tmp/qmi.out 2>&1 &
+( prev=; for i in $(seq 1 600); do cur=$(qrtr-lookup 2>&1); [ "$cur" != "$prev" ] && { echo "== $(date +%T)"; echo "$cur"; prev="$cur"; }; sleep 0.5; done ) > /tmp/qrtr.out 2>&1 &
 M=/sys/bus/spmi/devices/0-08
 cat $M/status
 [ "$MODEM_TRY_STATUS" != 0 ] && echo 1 > $M/ap2mdm_status
@@ -27,7 +38,7 @@ grep -i "0002:01:00.0" /proc/interrupts; ls /dev | grep -i -E "wwan|firehose"; l
 echo DONE
 # serve the modem's image requests (retry while the SAHARA channel start completes)
 for i in $(seq 1 20); do
-  python3 /usr/local/share/bitra-modem/modem-sahara.py --dev /dev/wwan0firehose0 >> /tmp/sahara.out 2>&1 && break
+  python3 /usr/local/share/bitra-modem/modem-sahara.py --images /var/lib/bitra-modem/images --dev /dev/wwan0firehose0 >> /tmp/sahara.out 2>&1 && break
   sleep 3
 done
 echo SAHARA-END >> /tmp/sahara.out

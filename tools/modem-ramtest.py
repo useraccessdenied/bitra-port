@@ -44,7 +44,7 @@ dm = subprocess.Popen(SSH + ["sudo dmesg -w"], stdout=f, stderr=subprocess.STDOU
 time.sleep(1)
 run(*SSH, "sudo sh -c 'rm -f /tmp/modem-try.log; nohup sh /tmp/modem-try.sh >/dev/null 2>&1 &'")
 t0 = time.time()
-while time.time() - t0 < 200 and dm.poll() is None:
+while time.time() - t0 < 150 and dm.poll() is None:
     time.sleep(2)
-print("dmesg stream ended" if dm.poll() is not None else "phone still alive after 200 s")
+print("dmesg stream ended" if dm.poll() is not None else "phone still alive after 150 s")
 dm.terminate(); f.close()
