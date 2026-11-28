@@ -15,8 +15,19 @@ fi
 insmod gnss.ko; insmod wwan.ko; insmod mhi_wwan_ctrl.ko
 dmesg -C
 echo "file drivers/bus/mhi/* +p" > /sys/kernel/debug/dynamic_debug/control
-insmod mhi_pci_generic.ko
+M=/sys/bus/spmi/devices/0-08
+cat $M/status
+[ "$MODEM_TRY_STATUS" != 0 ] && echo 1 > $M/ap2mdm_status
+sleep 1; cat $M/status
+sync; insmod mhi_pci_generic.ko
 sleep 20
+cat $M/status
 dmesg | cut -c1-190 | tail -50
-ls /dev | grep -i -E "wwan|firehose"; ls /sys/bus/mhi/devices
+grep -i "0002:01:00.0" /proc/interrupts; ls /dev | grep -i -E "wwan|firehose"; ls /sys/bus/mhi/devices
 echo DONE
+# serve the modem's image requests (retry while the SAHARA channel start completes)
+for i in $(seq 1 20); do
+  python3 /usr/local/share/bitra-modem/modem-sahara.py --dev /dev/wwan0firehose0 >> /tmp/sahara.out 2>&1 && break
+  sleep 3
+done
+echo SAHARA-END >> /tmp/sahara.out

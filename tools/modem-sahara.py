@@ -16,7 +16,7 @@ READ_DATA64 = 0x12
 NAMES = {1: "HELLO", 2: "HELLO_RESP", 3: "READ_DATA", 4: "END_TRANSFER", 5: "DONE", 6: "DONE_RESP", 7: "RESET", 8: "RESET_RESP", 9: "MEMORY_DEBUG",
          10: "MEMORY_READ", 11: "CMD_READY", 12: "SWITCH_MODE", 13: "EXECUTE", 14: "EXECUTE_RESP", 15: "EXECUTE_DATA", 0x12: "READ_DATA64", 0x11: "RESET_STATE?"}
 # image id -> candidate file names in image/sdx55m (stock libmdmimgload.so table "id:path"; ids 16/17/20 are the efs placeholders of the stock ks example)
-IMAGES = {6: ["apps.mbn"], 8: ["qdsp6sw.mbn"], 16: ["efs1.bin"], 17: ["efs2.bin"], 20: ["efs3.bin"], 21: ["sbl1.mbn"], 23: ["aop.mbn"], 25: ["tz.mbn"],
+IMAGES = {6: ["apps.mbn"], 34: ["mdmddr.mbn"], 8: ["qdsp6sw.mbn"], 16: ["efs1.bin"], 17: ["efs2.bin"], 20: ["efs3.bin"], 21: ["sbl1.mbn"], 23: ["aop.mbn"], 25: ["tz.mbn"],
           29: ["acdb.mbn"], 33: ["hyp.mbn"], 36: ["multi_image_qti.mbn"], 37: ["multi_image.mbn"], 38: ["xbl_config.elf", "xbl_cfg.elf"],
           40: ["apdp.mbn"], 41: ["devcfg.mbn"], 42: ["sec.elf"]}
 CHUNK = 0x8000       # the WWAN port's MTU
@@ -55,7 +55,7 @@ class Sahara:
             if cmd == HELLO:
                 ver, compat, maxcmd, mode = struct.unpack_from("<IIII", pkt, 8)
                 log(f"HELLO version {ver} compat {compat} max command packet {maxcmd} mode {mode}")
-                self.send(struct.pack("<IIIIIIIIIIII", HELLO_RESP, 0x30, ver, compat, 0, mode, 0, 0, 0, 0, 0, 0))
+                self.send(struct.pack("<IIIIIIIIIIII", HELLO_RESP, 0x30, ver, compat, 0, 0, 0, 0, 0, 0, 0, 0))
             elif cmd in (READ_DATA, READ_DATA64):
                 if cmd == READ_DATA:
                     iid, off, length = struct.unpack_from("<III", pkt, 8)
@@ -83,6 +83,9 @@ class Sahara:
                 log(f"DONE_RESP image_tx_status {st} ({'complete' if st == 1 else 'pending: next image/stage'})")
                 if st == 1:
                     log("all images transferred:", self.sent); return 0
+            elif cmd == CMD_READY:
+                log("CMD_READY: switching the modem back to image-transfer mode")
+                self.send(struct.pack("<III", SWITCH_MODE, 12, 0))
             elif cmd == RESET_RESP:
                 log("RESET_RESP"); return 0
             elif cmd == MEM_DEBUG:
