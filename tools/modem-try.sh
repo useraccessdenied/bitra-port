@@ -15,10 +15,12 @@ fi
 insmod gnss.ko; insmod wwan.ko; insmod mhi_wwan_ctrl.ko
 dmesg -C
 echo "file drivers/bus/mhi/* +p" > /sys/kernel/debug/dynamic_debug/control
+echo 1 > /sys/kernel/tracing/events/qrtr/enable
+cat /sys/kernel/tracing/trace_pipe > /tmp/qrtr.trace 2>&1 &
 rc-service modemmanager stop >/dev/null 2>&1
 qrtr-cfg 1
-nohup python3 /usr/local/share/bitra-modem/modem-rmtfs-probe.py --seconds 400 > /tmp/probe.out 2>&1 &
-nohup tqftpserv > /tmp/tqftpserv.out 2>&1 &
+nohup python3 /usr/local/share/bitra-modem/modem-rmtfs-probe.py --tftp --seconds 600 > /tmp/probe.out 2>&1 &
+true
 # QMI over QRTR (node 3 = the modem's MPSS) as soon as its services appear
 ( for i in $(seq 1 3000); do qrtr-lookup 2>/dev/null | grep -q "Device Management" && break; sleep 0.1; done
   date; sleep 5
