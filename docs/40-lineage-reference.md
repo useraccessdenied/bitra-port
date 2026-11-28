@@ -8,6 +8,7 @@ The phone runs a working LineageOS A16 debug build (`android/`: `ro.debuggable=1
 | audio | `lineage-reference/audio.md` | top mic AMIC5 uses MIC BIAS3 (we had BIAS4); bias 2.7 V; TX port map `<2 3 4 5>`; earpiece = top TFA9874 receiver profile; calls go through the ADSP voice session + `voice_mhi` (MHI channel 80, mailbox memory) |
 | camera | `lineage-reference/camera.md` | S5KGW1 64 MP (CCI0 0x2d), IMX471 front (driver in our fork), Hi-846 UW, OV02B10 macro; PM8008 rails; camss = raw capture only, libcamera soft ISP; draft DT (untested) |
 | calls (audio) | `lineage-reference/audio-calls.md` | live-call capture: voice session VoiceMMode1 (vsid 0x11C05000) through the ADSP; earpiece = TFA selector 2 + receiver profile, speaker = selector 3 + swapped mics + mic gain 8, Bluetooth via SLIM_7 16 kHz; mixer sequences and a draft UCM verb; kernel work: q6voice, voice front end, `voice_mhi` (MHI ch 80 offload + mailbox, 0x1333B) |
+| charging / PD / VOOC | `lineage-reference/charging-pd-vooc.md` | first capture (no VOOC adapter, battery full): PD 3.0 chargers, stock always requests 5 V/3 A and never PPS; the MP2650 (MP2762A) does all charging, PM8150B charging stage is permanently disabled; the chip at 0x68 is a MAX77932 2:1 divider; RK826 VOOC MCU idle on I2C; plan: DT 2S battery, minimal MP2650 driver (approval per write), PD 9 V/2 A later, skip VOOC |
 | everything else | `lineage-reference/dt-gap.md` | haptics irq gpio 47 (not 118), panel vout gpio 125, prime core OPP 3187200, board thermistors/ADC-TM missing, PM8009 absent (delete), flash on two PM8150L channels, GNSS lives in the SDX55M modem (QMI LOC) |
 
 ## First experiments (all DT/config level unless noted; RAM boots only)
@@ -18,3 +19,5 @@ The phone runs a working LineageOS A16 debug build (`android/`: `ro.debuggable=1
 5. Camera: PM8008 + CCI + IMX471 probe (camera.md bring-up order); sensor-module files from the Lineage install are needed for lane counts and addresses.
 
 6. Tools used for the captures: `tools/alsa-watch.c` (freestanding ALSA mixer watcher, aarch64 static; build recipe in its header and docs/40), `tools/lineage-survey.py`. Caveat from the call capture: write-only voice controls (`Voice Tx Mute`, `Voice Rx Gain`) cannot be read back, a follow-up with dynamic debug on q6voice would show them.
+
+7. Correction to docs/26: the "300 mA left by the bootloader" may simply be the last Android state; stock leaves MP2650 REG02 = 0x06 (300 mA) with charging disabled when full or unplugged. Round 2 of the charging capture (VOOC adapter, battery 30-50 %, trace_marker at every plug, kprobes on the VOOC functions, one long-lived reader instead of per-file `cat`) is listed at the end of the charging report.
