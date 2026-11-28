@@ -87,3 +87,11 @@ Sources: `drivers/esoc/` (esoc-mdm-4x.c, esoc-mdm-pon.c, esoc-mdm-drv.c), `drive
 - A SIM with data is available for testing (operator and bands still to be noted here).
 - **Device-mapper snapshots over the live EFS partitions are approved** for bring-up (backups verified 2026-11-27: all nine modem-related images pass their sha256).
 - **Phone, SMS and contacts apps** installed on the phone and in the image builder: GNOME Calls (`calls`), Chatty (`chatty`, SMS/MMS), GNOME Contacts, ModemManager (enabled), callaudiod, feedbackd, `phosh-mobile-settings`, plus the modem userland `qmi-utils`/`libqmi`, `rmtfs`, `qrtr`, `tqftpserv` (installed, services not enabled until the modem comes up). They show no modem until Phase 3.
+
+## Phase 2, third run (2026-11-28): identity domain for group 12
+Clean cold RAM boot of test-boot-3, `tools/modem-try.sh` (group 12 switched to identity before any MHI module loaded).
+Result: no SMMU fault, but BHI download of sbl1.mbn failed at once: `Image transfer failed`, ERROR_CODE 0xef120700,
+ERROR_DBG1 0xfe500000, DBG3 0x85c40, `ret -5`. In the DMA domain the same download succeeded (SBL1 ran). So identity
+mapping breaks the PBL's read of the image buffer (physical addresses are not what the modem can reach; the IOVAs from
+the DMA domain are), while the DMA domain breaks the modem's MSI write. Next: keep the DMA domain and map the MSI
+doorbell for the modem's SID (0x1d01) instead (iommu-addresses / reserved region, or an MSI address the controller maps).
