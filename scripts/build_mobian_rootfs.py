@@ -182,7 +182,8 @@ def untar_root(tarball, root):
 
 
 def stage_base(a):
-    out = BUILD / f"base-{a.suite}.tar"
+    arch = getattr(a, "arch", "arm64")
+    out = BUILD / (f"base-{a.suite}.tar" if arch == "arm64" else f"base-{a.suite}-{arch}.tar")
     if out.exists() and not a.rebuild_base:
         return out
     dbs, kr = debootstrap_tools()
@@ -190,7 +191,7 @@ def stage_base(a):
     if root.exists():
         shutil.rmtree(root)
     env = dict(os.environ, DEBOOTSTRAP_DIR=str(dbs / "usr/share/debootstrap"), PATH=f"{dbs}/usr/sbin:{os.environ['PATH']}")
-    sh("debootstrap", "--foreign", "--arch=arm64", "--variant=minbase", f"--include={','.join(BASE_INCLUDE)}", "--components=main,non-free-firmware",
+    sh("debootstrap", "--foreign", f"--arch={arch}", "--variant=minbase", f"--include={','.join(BASE_INCLUDE)}", "--components=main,non-free-firmware",
        f"--keyring={kr}/usr/share/keyrings/debian-archive-keyring.gpg", a.suite, root, DEB, env=env)
     with chroot_mounts(root):
         cr(root, "/debootstrap/debootstrap", "--second-stage")
@@ -346,6 +347,40 @@ exec /usr/bin/nc -N "$@"
 """
 
 
+RUST_HX = ROOT.parent / "hexagonrpc-rs"
+RUST_ISP = ROOT.parent / "iio-sensor-proxy-rs"
+
+
+def install_rust_daemons(root, qroot_rel):
+    """Replace the two sensor daemons by our Rust rewrites (hexagonrpc-rs, iio-sensor-proxy-rs; arm64 builds in <repo>/.arm64, see their READMEs).
+    The Debian packages stay installed (dependencies, D-Bus policy, polkit action) but the binaries live in /usr/local so an apt upgrade cannot put the C ones back."""
+    bins = {"usr/local/bin/hexagonrpcd": RUST_HX / ".arm64/hexagonrpcd",
+            "usr/local/libexec/iio-sensor-proxy": RUST_ISP / ".arm64/iio-sensor-proxy",
+            "usr/local/bin/monitor-sensor": RUST_ISP / ".arm64/monitor-sensor"}
+    for dst, src in bins.items():
+        if not src.is_file():
+            sys.exit(f"--rust-daemons: {src} missing (build it in the arm64 devroot, see the repo README) or pass --no-rust-daemons")
+        put(root, dst, src.read_bytes(), 0o755)
+        print(f"rust daemon {dst}: sha256 {hashlib.sha256(src.read_bytes()).hexdigest()}")
+    # hexagonrpcd: -w lets the SLPI write sns_reg_version/temp.json (docs/41), so the sensors are up ~3 s after the daemon starts instead of ~50 s
+    unit = (root / "etc/systemd/system/hexagonrpcd.service").read_text().splitlines(keepends=True)
+    out = []
+    for line in unit:
+        if line.startswith("Environment=hexagonrpcd_") or line.startswith("# Debian's wrapper script"):
+            continue
+        if line.startswith("ReadWritePaths="):
+            line = f"ReadWritePaths=/{qroot_rel}/sensors\n"
+        elif line.startswith("ExecStart="):
+            line = f"ExecStart=/usr/local/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -w -R /{qroot_rel}\n"
+        out.append(line)
+    put(root, "etc/systemd/system/hexagonrpcd.service", "".join(out))
+    d = "etc/systemd/system/iio-sensor-proxy.service.d"
+    put(root, f"{d}/rust.conf", "# our Rust rewrite (iio-sensor-proxy-rs); same bus name and API\n[Service]\nExecStart=\nExecStart=/usr/local/libexec/iio-sensor-proxy\n")
+    # the SSC magnetometer's hard-iron offset of this phone (stock values, uT); refined online by the daemon
+    put(root, "etc/udev/rules.d/82-bitra-ssc-mag.rules",
+        'SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{SSC_MAG_BIAS}="-41,97,-123"\n')
+
+
 def finish(a, root):
     """everything device specific on top of the package layers"""
     rel = a.release
@@ -384,6 +419,8 @@ def finish(a, root):
         if src.is_file():
             r = str(src.relative_to(OVERLAY))
             put(root, r, src.read_bytes(), 0o600 if "system-connections" in r else 0o755 if r.startswith("usr/local/") else 0o644)
+    if a.rust_daemons:
+        install_rust_daemons(root, qroot_rel="usr/share/qcom/sm8250/realme/bitra")
     # bring-up tools (the same static helpers the initramfs carries) and the python tools
     for name, hdr in alp.TOOLS:
         put(root, f"usr/local/bin/{name}", alp.compile_tool(name, hdr).read_bytes(), 0o755)
@@ -492,6 +529,7 @@ def main():
     ap.add_argument("--size-mb", type=int, default=0, help="image size in MiB (default: files + 20%% + 768 MiB; the first boot grows it to the partition)")
     ap.add_argument("--out", default=str(ROOT / "releases/mobian-rootfs.ext4"))
     ap.add_argument("--release", action="store_true", help="production profile: no per-unit data, no baked ssh keys")
+    ap.add_argument("--rust-daemons", action=argparse.BooleanOptionalAction, default=True, help="install hexagonrpc-rs and iio-sensor-proxy-rs (arm64 builds in their .arm64 dirs) instead of the C daemons (default on; --no-rust-daemons: Debian's hexagonrpcd 0.4 + iio-sensor-proxy 3.9)")
     ap.add_argument("--rebuild-base", action="store_true", help="redo the debootstrap stage")
     ap.add_argument("--extra-package", action="append", default=[], help="additional Debian/Mobian package (repeatable)")
     ap.add_argument("--extra-app", action="append", default=[], help="additional app package for the apps layer (repeatable)")
