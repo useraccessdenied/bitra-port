@@ -1,0 +1,13 @@
+[Unit]
+Description=Stop the initramfs telnetd/udhcpd left over from the test boot image (they hold :23 and :67 on usb0)
+Before=NetworkManager.service
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/pkill -x telnetd
+ExecStart=-/usr/bin/pkill -x udhcpd
+
+[Install]
+WantedBy=NetworkManager.service

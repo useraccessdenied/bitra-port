@@ -310,9 +310,44 @@ user = "_greetd"
 """
 
 
+TEST_SHELL_UNIT = """[Unit]
+Description=Test image only: unauthenticated root shell on the USB link (192.168.2.15:23) for the bitra-agent
+After=bitra-usb-cleanup.service NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+# retries until NetworkManager has put 192.168.2.15 on usb0
+ExecStart=/usr/bin/socat TCP-LISTEN:23,bind=192.168.2.15,reuseaddr,fork EXEC:/bin/bash,pty,setsid,stderr,sane
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+"""
+# the agent moves files with `busybox-bitra nc HOST PORT` (Debian's busybox has no nc): wrapper around netcat-openbsd, -N = shut down the write side at EOF
+BUSYBOX_WRAPPER = """#!/bin/sh
+[ "$1" = nc ] || exec /usr/bin/busybox "$@"
+shift
+exec /usr/bin/nc -N "$@"
+"""
+
+
 def finish(a, root):
     """everything device specific on top of the package layers"""
     rel = a.release
+    if not rel:
+        # test profile: the bitra-agent's shell (socat) and file transfer (netcat); installed here so the cached package layers stay unchanged
+        cache = BUILD / "apt-cache"
+        arch = root / "var/cache/apt/archives"
+        arch.mkdir(parents=True, exist_ok=True)
+        sh("mount", "--bind", cache, arch)
+        try:
+            cr(root, "apt-get", "update")
+            cr(root, "apt-get", "-y", "install", "socat", "netcat-openbsd")
+        finally:
+            subprocess.run(["umount", "-l", str(arch)], stderr=subprocess.DEVNULL)
+        put(root, "etc/systemd/system/bitra-shell.service", TEST_SHELL_UNIT)
+        put(root, "usr/local/sbin/busybox-bitra", BUSYBOX_WRAPPER, 0o755)
     alp.install_modules(root)
     put(root, "etc/hostname", "bitra\n")
     # hostnamed: Phosh's device name and BlueZ's name/class come from the pretty hostname and the chassis
@@ -356,6 +391,8 @@ def finish(a, root):
     cr(root, "/usr/sbin/chpasswd", inp=b"root:bitra\nbitra:bitra\n")
     cr(root, "/bin/chown", "-R", "1000:1000", "/home/bitra")
     # services
+    if not rel:
+        cr(root, "systemctl", "enable", "bitra-usb-cleanup.service", "bitra-shell.service")
     for unit in ("greetd.service", "ssh.service", "NetworkManager.service", "ModemManager.service", "bluetooth.service", "systemd-timesyncd.service", "systemd-resolved.service"):
         cr(root, "systemctl", "enable", unit, check=False)
     cr(root, "systemctl", "set-default", "graphical.target")
