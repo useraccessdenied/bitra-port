@@ -44,3 +44,30 @@ What this means for mainline:
 - Delivery of the PDU is simple once IMS is registered: the send is one `REQUEST_SEND_IMS_SMS` carrying the 3GPP PDU and the answer is a result struct; receive is an unsolicited indication with the PDU and an ACK.
 
 Not decoded (capture gap): the QMI payloads. `strace -p <pid>` attached only to qcrild's first threads (88 threads, `-f` does not add existing siblings), so only 39 QRTR syscalls were recorded; the kernel has no `qrtr` trace event; the MHI IPC log holds ring addresses only. To decode: rerun with one `-p` per thread id (`/proc/PID/task/*`) on `qcrild`, `imsqmidaemon`, `imsdatadaemon` and also trace the IMS registration at boot or after toggling airplane mode (that is where the IMS settings/PDN QMI calls happen).
+
+
+## SMS and IMS, third capture: QMI decoded (2026-11-29, all threads traced)
+Runs: `trc.sh air` (airplane mode on, 8 s, off; 50 s window) and `trc.sh sms` (one send, one receive; 50 s). `strace -f` with one `-p` per thread id (qcrild 88 + 74 threads, imsdatadaemon 15, qti 3, imsqmidaemon 2; all attached). Decoded with `tools/qrtr-strace-decode.py` (QRTR address and QMI header from the syscalls). QRTR node 3 is the SDX55M.
+
+**The SMS is plain QMI WMS (service 5, port 0x45); "over IMS" is just a flag.** The modem runs the IMS stack; the AP only hands it a PDU.
+| step | QMI message | content |
+|---|---|---|
+| send | WMS `GET_SMSC_ADDRESS` (0x0034) | response TLV 0x01: `"145\r+<smsc>"` |
+| send | WMS `RAW_SEND` (0x0020), request | TLV 0x01 = format 6 (3GPP) + length + SMS-SUBMIT PDU with SMSC prefix; **TLV 0x13 = 1 ("SMS on IMS")** |
+| send | `RAW_SEND` response (1.5-2.6 s later) | TLV 0x02 result = 0, TLV 0x01 = message id (Android's `mMessageRef`) |
+| receive | WMS event report indication (0x0001) | **TLV 0x11 = MT message**: transaction id u32 + format 6 + length + SMS-DELIVER PDU; TLV 0x19 present |
+| receive | WMS `SEND_ACK` (0x0037), request | TLV 0x01 {transaction id u32, 1, 1}; **TLV 0x12 = 1 (SMS on IMS)**; ack is 40 ms after the indication |
+
+Mainline relevance: libqmi has `Raw Send` and the event report, so the data path needs no IMS client on the AP. Check that ModemManager (a) sets the "SMS on IMS" TLV 0x13 on send, (b) puts TLV 0x12 on the ACK, (c) registers for WMS event reports and the "IMS" route. If MM does neither, a small patch or a direct libqmi sender is enough. Not tested on mainline.
+
+**What the modem needs from the AP so that IMS is registered** (`air` run, after airplane off at t=13 s):
+1. Network registration (NAS, port 0x3a) comes back, about 8 s after airplane off.
+2. The **modem asks the AP for the IMS data connection**: `imsdatadaemon` hosts a QMI server (port 0x44 on the AP, answering the modem): request 0x21 (bind/enable), then request 0x20 with TLV 0x01 containing APN `ims` (length-prefixed), profile id 0x64 (100), ip family and so on. This is not a standard modem-hosted service; the AP provides it.
+3. `imsdatadaemon` sets up QoS (service 4, port 0x40, requests 0x2b and 0x2d) and WDS (service 1, port 0x3f): `0xa2`, `0xaf` (indication registration), `0x4d`, then **WDS `START_NETWORK` (0x20) with TLV 0x14 = APN `ims`, TLV 0x19 = 6 (IPv4v6 family pref), TLV 0x31 = 2, TLV 0x35 = 1**; then `GET_CURRENT_SETTINGS` (0x2d) gives the IPv6 address.
+4. It reports to the modem with indication 0x20 on its own port 0x44, TLV 0x11 = the IP string (the address is per-session; not recorded here), TLV 0x10 = 0x64 (profile id), TLV 0x12 = 1.
+5. In parallel the Android data stack (`DPM-0`/`DNC-0` logs) sets up the IMS APN network (profile `IMS`, APN `ims`, IPv4v6) and the default internet APN with `qcrild` doing `START_NETWORK` (0x20) on the same WDS port.
+6. The whole airplane toggle to IMS data call took 8 s; SMS works once that is up.
+
+So for mainline SMS over IMS on Airtel there are two routes: (A) ModemManager sets up the `ims` APN bearer itself and sends WMS RAW_SEND with the IMS flag, if the modem's IMS stack registers without the AP-side `imsdatadaemon` service on port 0x44 (untested, the modem asked for it, so probably not); or (B) write a small daemon that hosts that QMI service (messages 0x21 and 0x20/0x20-ind above) and does the WDS `ims` bearer. The request/response layouts are in the capture (`/tmp` scratchpad, raw data not committed). The IMS service ID of the port-0x44 server was registered before the capture window; read it with `qrtr-lookup` on stock or from a strace that starts before `imsdatadaemon`.
+
+Other observed in the capture: other QMI ports on node 3 are NAS (0x3a: 0x43 signal info, 0x44, 0x4d, 0x6c...), WDS (0x3f), QOS (0x40), WMS (0x45), VOICE (0x48/0x49), and two services on nodes 7 and 9 (0x3a inst 1 and 0x38 inst 1) that appear after each airplane toggle. A WMS send at t=20 s and a receive at t=38 s in the `air` run were not triggered by the script: the Messaging app retried or a delayed incoming message arrived.
