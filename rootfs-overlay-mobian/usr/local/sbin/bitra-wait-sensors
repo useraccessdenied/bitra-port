@@ -1,0 +1,16 @@
+#!/bin/sh
+# Hold the Phosh session start until iio-sensor-proxy has the accelerometer (the SLPI sensors come up ~50 s after boot). iio-sensor-proxy 3.9 sends no
+# PropertiesChanged when a sensor appears late and Phosh only claims the accelerometer at session start, so a session that starts earlier never rotates.
+# Bounded: after MAX seconds the session starts anyway (a phone without working sensors must still boot).
+MAX=${1:-90}
+i=0
+while [ "$i" -lt "$MAX" ]; do
+    if gdbus call --system --dest net.hadess.SensorProxy --object-path /net/hadess/SensorProxy \
+        --method org.freedesktop.DBus.Properties.Get net.hadess.SensorProxy HasAccelerometer 2>/dev/null | grep -q true; then
+        exit 0
+    fi
+    sleep 1
+    i=$((i + 1))
+done
+echo "bitra-wait-sensors: no accelerometer after ${MAX}s, starting the session anyway" >&2
+exit 0
