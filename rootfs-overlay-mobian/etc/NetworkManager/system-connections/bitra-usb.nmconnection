@@ -1,0 +1,17 @@
+# USB NCM link to the host (the gadget itself is created by the boot image's initramfs). NetworkManager "shared" = a static address here plus its own
+# dnsmasq DHCP server for the host side; replaces the Alpine bitra-net + udhcpd. The bitra-agent reaches the phone at 192.168.2.15 (ssh).
+[connection]
+id=bitra-usb
+type=ethernet
+interface-name=usb0
+autoconnect=true
+autoconnect-priority=100
+
+[ethernet]
+
+[ipv4]
+method=shared
+address1=192.168.2.15/24
+
+[ipv6]
+method=ignore
