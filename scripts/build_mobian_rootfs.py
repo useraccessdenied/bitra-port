@@ -301,7 +301,8 @@ vt = 7
 # Autologin straight into the Phosh session for the bitra user (docs/37; Mobian trixie uses the phrog greeter, which is not in forky). If the session ends
 # greetd falls back to the text greeter below.
 [initial_session]
-command = "phosh-session"
+# a display manager exports XDG_CURRENT_DESKTOP from the session file (DesktopNames=Phosh;GNOME); without it Settings and Mobile Settings are hidden (OnlyShowIn)
+command = "env XDG_CURRENT_DESKTOP=Phosh:GNOME XDG_SESSION_DESKTOP=phosh XDG_SESSION_TYPE=wayland DESKTOP_SESSION=phosh phosh-session"
 user = "bitra"
 
 [default_session]
@@ -320,6 +321,19 @@ Wants=NetworkManager.service
 ExecStart=/usr/bin/socat TCP-LISTEN:23,bind=192.168.2.15,reuseaddr,fork EXEC:/bin/bash,pty,setsid,stderr,sane
 Restart=always
 RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+"""
+# The Mac re-creates its NCM interface a few minutes after boot when the link is idle (docs/known-issues.md, 2026-11-27: phone side healthy, rx/tx frozen). A little
+# traffic every few seconds is the cheapest test of "idle link gets dropped by the host"; test profile only.
+TEST_KEEPALIVE_UNIT = """[Unit]
+Description=Test image only: keep the USB link to the host busy (ping the neighbours on usb0 every 5 s)
+After=NetworkManager.service
+
+[Service]
+ExecStart=/bin/sh -c 'while :; do for ip in $(ip -4 neigh show dev usb0 | cut -d" " -f1); do ping -c1 -W1 -I usb0 $ip >/dev/null 2>&1; done; sleep 5; done'
+Restart=always
 
 [Install]
 WantedBy=multi-user.target
@@ -347,6 +361,7 @@ def finish(a, root):
         finally:
             subprocess.run(["umount", "-l", str(arch)], stderr=subprocess.DEVNULL)
         put(root, "etc/systemd/system/bitra-shell.service", TEST_SHELL_UNIT)
+        put(root, "etc/systemd/system/bitra-usb-keepalive.service", TEST_KEEPALIVE_UNIT)
         put(root, "usr/local/sbin/busybox-bitra", BUSYBOX_WRAPPER, 0o755)
     alp.install_modules(root)
     put(root, "etc/hostname", "bitra\n")
@@ -395,7 +410,7 @@ def finish(a, root):
     cr(root, "/bin/chown", "-R", "1000:1000", "/home/bitra")
     # services
     if not rel:
-        cr(root, "systemctl", "enable", "bitra-usb-cleanup.service", "bitra-shell.service")
+        cr(root, "systemctl", "enable", "bitra-usb-cleanup.service", "bitra-shell.service", "bitra-usb-keepalive.service")
     for unit in ("greetd.service", "ssh.service", "NetworkManager.service", "ModemManager.service", "bluetooth.service", "systemd-timesyncd.service", "systemd-resolved.service"):
         cr(root, "systemctl", "enable", unit, check=False)
     cr(root, "systemctl", "set-default", "graphical.target")
@@ -417,7 +432,7 @@ def qcom_trees(root, rel):
     (root / fw).mkdir(parents=True, exist_ok=True)
     if not rel:
         dsp = ROOT / "third_party/firmware/qcom/sm8250/realme/bitra"
-        for pat in ("adsp.*", "slpi.*"):
+        for pat in ("adsp.*", "slpi.*", "*.jsn"):   # *.jsn: protection-domain maps for pd-mapper
             for f in sorted(dsp.glob(pat)):
                 put(root, f"{fw}/{f.name}", f.read_bytes())
         zap = stock / "v-extract/vendor/firmware"

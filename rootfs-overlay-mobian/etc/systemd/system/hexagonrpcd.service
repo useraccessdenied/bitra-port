@@ -1,0 +1,49 @@
+# Full override of Debian's hexagonrpcd.service (a drop-in cannot remove its After=multi-user.target, which delayed the daemon to ~50 s after boot while the SLPI
+# is up at ~9 s and cannot load its sensor configuration before this daemon runs). Differences to the packaged unit: no default dependencies, no ordering after
+# multi-user.target, started when /dev/fastrpc-sdsp appears (udev rule 81-bitra-iio-sensor-proxy.rules), the SLPI instead of the ADSP, a writable registry path.
+[Unit]
+Description=Hexagon DSP sensors daemon (SLPI)
+Documentation=man:hexagonrpcd(1) file:///usr/share/doc/hexagonrpcd/README.Debian
+ConditionKernelVersion=>=6.12
+DefaultDependencies=no
+Conflicts=shutdown.target
+After=systemd-sysusers.service systemd-tmpfiles-setup-dev.service local-fs.target
+Wants=systemd-sysusers.service
+Before=shutdown.target
+
+[Service]
+Type=simple
+NoNewPrivileges=yes
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=/dev/fastrpc-adsp
+DeviceAllow=/dev/fastrpc-sdsp
+DeviceAllow=/dev/fastrpc-cdsp
+DeviceAllow=/dev/fastrpc-adsp-secure
+DeviceAllow=/dev/fastrpc-sdsp-secure
+DeviceAllow=/dev/fastrpc-cdsp-secure
+ProtectSystem=strict
+# the SSC writes registry entries; everything else stays read-only
+ReadWritePaths=/usr/share/qcom/sm8250/realme/bitra/sensors/registry
+ProtectHome=read-only
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+# Debian's wrapper script reads these (README.Debian of hexagonrpcd); the served tree is the one the Alpine image used (docs/32)
+Environment=hexagonrpcd_device=/dev/fastrpc-sdsp
+Environment=hexagonrpcd_dsp=sdsp
+Environment=hexagonrpcd_fw_dir=/usr/share/qcom/sm8250/realme/bitra
+ExecStart=/usr/bin/hexagonrpcd
+User=fastrpc
+Group=fastrpc
+
+[Install]
+WantedBy=default.target

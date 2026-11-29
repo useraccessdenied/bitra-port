@@ -49,6 +49,11 @@ def main():
                 raise SystemExit(f"{name}: inconsistent set, not installing")
             for f in sorted(src.glob(f"{name}.*")):
                 shutil.copy2(f, out / f.name)
+        # the protection-domain maps (pd-mapper): adspr/adspua/cdspr/slpir/slpius.jsn live next to the DSP images; without them `pd-mapper` reports "no pd maps available"
+        subprocess.run(["7z", "x", "-y", f"-o{tmp}", a.modem_img, "image/*.jsn"], capture_output=True)
+        for f in sorted((Path(tmp) / "image").glob("*.jsn")):
+            shutil.copy2(f, out / f.name)
+            print("pd map:", f.name)
     print("installed into", out)
 
 

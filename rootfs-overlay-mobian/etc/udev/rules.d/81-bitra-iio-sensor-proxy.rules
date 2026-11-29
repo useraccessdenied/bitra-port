@@ -9,3 +9,7 @@ SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-acc
 # turns the raw values by 180 degrees about X (Y and Z change sign; X is unchanged: landscape stayed right, portrait went upside down, a flat phone now reads Z +9.7).
 # New matrix = old matrix x diag(1,-1,-1) = diag(-1, -1, 1).
 SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{ACCEL_MOUNT_MATRIX}="-1, 0, 0; 0, -1, 0; 0, 0, 1"
+
+# Start the FastRPC daemon the moment the SLPI node appears (Debian's unit is wanted by default.target and ordered after multi-user.target, which finished
+# at about 55 s on this phone; the sensor DSP cannot load its configuration before hexagonrpcd runs, so the sensors came up at about 97 s instead of about 50 s).
+SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp", TAG+="systemd", ENV{SYSTEMD_WANTS}+="hexagonrpcd.service"
