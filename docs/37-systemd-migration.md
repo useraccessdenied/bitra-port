@@ -1,5 +1,7 @@
 # 37 - Moving to a systemd distribution (handoff, 2026-11-27)
 
+**Update 2026-11-29: the Mobian build exists, see docs/41** (`scripts/build_mobian_rootfs.py`, Debian forky + Mobian repo, Phosh; image not yet flashed or booted). The sections below stay as the original analysis.
+
 Decision (owner): the Alpine/OpenRC userland needs too many workarounds; the plan is to move to a systemd distribution **after** the important hardware works. This page is the handoff for whoever (agent or person) does it. Nothing here has been tried yet.
 
 ## Owner's choice (2026-11-27): two variants, to be built later
