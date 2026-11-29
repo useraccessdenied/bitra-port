@@ -357,6 +357,9 @@ def finish(a, root):
     put(root, "etc/machine-id", "")            # empty: systemd generates it on the first boot
     put(root, "etc/default/locale", "LANG=en_US.UTF-8\n")
     put(root, "etc/bitra-build-time", str(int(time.time())) + "\n")
+    # no readable RTC (the PMIC RTC is read-only, docs/37): systemd-timesyncd's lower bound for the clock is the mtime of its saved clock file; start at build time
+    put(root, "var/lib/systemd/timesync/clock", "")
+    os.utime(root / "var/lib/systemd/timesync/clock", (time.time(), time.time()))
     put(root, "etc/motd", "bitra (realme GT Neo 2) - Mobian (Debian %s) on mainline Linux\n" % a.suite)
     (root / "etc/resolv.conf").unlink(missing_ok=True)
     (root / "etc/resolv.conf").symlink_to("../run/systemd/resolve/stub-resolv.conf")

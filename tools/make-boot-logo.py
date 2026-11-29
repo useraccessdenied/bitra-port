@@ -9,6 +9,8 @@ A flat image compresses to a few KB. Use --png FILE to show your own picture ins
 import argparse, gzip, math, struct, sys, zlib
 
 W, H, STRIDE = 1080, 2400, 4352
+from pathlib import Path
+DEFAULT_PNG = Path(__file__).resolve().parent.parent / "assets/bitra-boot-logo.png"
 FG = bytes((0xE6, 0xE6, 0xE6, 0))   # B G R X
 FONT = {
     "b": ["X....", "X....", "XXXX.", "X...X", "X...X", "X...X", "XXXX."],
@@ -80,6 +82,7 @@ def png_logo(fb, path):
 
 def make(png=None):
     fb = bytearray(STRIDE * H)
+    png = png or (str(DEFAULT_PNG) if DEFAULT_PNG.exists() else None)   # the owner's logo (assets/bitra-boot-logo.png) is the default; the built-in drawing is the fallback
     png_logo(fb, png) if png else default_logo(fb)
     return gzip.compress(bytes(fb), 9, mtime=0)
 

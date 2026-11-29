@@ -1,0 +1,7 @@
+# The QCA6390 Wi-Fi sits on PCIe, so udev would rename wlan0 to wlp1s0; bootmac (qcom-phone-utils) and our NetworkManager config expect wlan0 and the rename
+# raced with the MAC change (all-zero MAC, wpa_supplicant could not use the interface). Keep the kernel name.
+[Match]
+Driver=ath11k_pci
+
+[Link]
+Name=wlan0

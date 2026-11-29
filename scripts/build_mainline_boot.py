@@ -307,6 +307,19 @@ if sys.argv[2:3] == ["--release"]:
         import stat as _st
         return _orig_cpio(entries + firmware_entries(True) + [("logo.raw.gz", _st.S_IFREG | 0o644, _logo, None)])
     b.cpio_newc = _cpio_release
+if sys.argv[2:3] not in (["--release"], ["--test"]):
+    # dev/test init (USB-NCM shell, firmware inside): draw the same boot logo as the release image as soon as the panel's framebuffer exists
+    import importlib.util as _ilu, stat as _st2
+    _s2 = _ilu.spec_from_file_location("mkbootlogo2", ROOT / "tools/make-boot-logo.py")
+    _m2 = _ilu.module_from_spec(_s2); _s2.loader.exec_module(_m2)
+    _logo2 = _m2.make(os.environ.get("BOOT_LOGO_PNG"))
+    _wd2 = "while :; do echo . >&3; sleep 4; done ) &  # fd held open: no per-pet close warning\n"
+    assert _wd2 in b.INIT
+    b.INIT = b.INIT.replace(_wd2, _wd2 + "( i=0; while [ ! -e /dev/fb0 ] && [ $i -lt 120 ]; do sleep 1; i=$((i+1)); done; [ -e /dev/fb0 ] && gunzip -c /logo.raw.gz > /dev/fb0 ) &\n", 1)
+    _dev_cpio = b.cpio_newc
+    def _cpio_logo(entries):
+        return _dev_cpio(entries + [("logo.raw.gz", _st2.S_IFREG | 0o644, _logo2, None)])
+    b.cpio_newc = _cpio_logo
 MAIN = Path(os.environ.get("MAINLINE_OUT", BITRA / "roms/mainline/out")) / "arch/arm64/boot"
 name = sys.argv[1]
 extra = "clk_ignore_unused pd_ignore_unused panic=0 consoleblank=0 earlycon=efifb keep_bootcon fw_devlink.sync_state=strict loglevel=4"
