@@ -60,7 +60,7 @@ Verified by the owner on the flashed release images: UI smooth (GPU with the ZAP
 | Bluetooth QCA6390 (hci0, uart6) | **Partial** | **2026-11-27 (docs/36): `bluetoothd` now runs at boot (it was only not enabled); classic inquiry and LE scan verified; stable per-phone public address from the SoC serial (`bitra-bt-addr`, cold boot verified).** Not tested: pairing, A2DP audio, HFP, Phosh BT panel, coexistence with Wi-Fi | pair a headset/phone, A2DP via pulseaudio-bluez | 36 |
 | NFC NQ-NCI (nxp-nci, i2c1 @0x28) | **Partial** | Verified 2026-11-22 with `tools/bitra-nfc.py` (kernel NFC netlink, no neard): controller powers up, polls and **detects an ISO14443-A target** (ATQA 0400, SAK 20 = ISO-DEP, random 4-byte UID). Untested: reading NDEF/tag data, other protocols (B, F, 15693), card emulation / host-card-emulation, p2p, antenna range, power use; neard is not in Alpine 3.24 | NDEF read (libnfc is not usable: it does not speak the kernel NCI subsystem), HCE | 19 |
 | Cellular modem (Qualcomm X55, external SDX55M over PCIe2/MHI + IPA) | **Not working** | `pcie2` disabled, MPSS not running, no modem nodes; SIM/IMS/calls/SMS/data none; must keep IMEI/modem NV safe (rmtfs) | docs/20 plan, rmtfs, MHI | 20 |
-| GNSS / GPS | **Not tried** | via modem/SLPI | after modem | |
+| GNSS / GPS | **Not tried on mainline** | inside the external SDX55M (QMI LOC over QRTR), see `lineage-reference/gnss-live.md` | after modem | stock reference: fix in 29 s, median 11 m, dual-band L1+L5, 7 constellations |
 | FM radio (rtc6226) | **Skip** | | | 19 |
 
 ## Audio / camera / remoteprocs

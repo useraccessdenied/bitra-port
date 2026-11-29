@@ -9,6 +9,7 @@ The phone runs a working LineageOS A16 debug build (`android/`: `ro.debuggable=1
 | NFC (live) | `lineage-reference/nfc-live.md` | SN100U on I2C 0x28, GPIOs ven 83 irq 111 firm 110 clkreq 7, vendor RF tuning frames the mainline driver does not send, poll set, card tapped |
 | display (live) | `lineage-reference/display-live.md` | runtime check: 4 DSI modes (2 dynamic-clock variants per rate), transfer times, backlight 0..2047 linear map |
 | audio (non-call) + SMS (live) | `lineage-reference/audio-media-sms-live.md` | speaker = Tertiary MI2S + V/I feedback, MM5/MM1 playback, stereo DMIC record; SMS goes over IMS, one failed send, rerun needed |
+| GNSS (live) | `lineage-reference/gnss-live.md` | engine in the SDX55M (QMI LOC over QRTR); outdoor run: fix in 29 s, median 11 m, 75-81 sats, L1+L5, 7 constellations; GnssDump needs uid 1000 |
 | audio | `lineage-reference/audio.md` | top mic AMIC5 uses MIC BIAS3 (we had BIAS4); bias 2.7 V; TX port map `<2 3 4 5>`; earpiece = top TFA9874 receiver profile; calls go through the ADSP voice session + `voice_mhi` (MHI channel 80, mailbox memory) |
 | camera | `lineage-reference/camera.md` | S5KGW1 64 MP (CCI0 0x2d), IMX471 front (driver in our fork), Hi-846 UW, OV02B10 macro; PM8008 rails; camss = raw capture only, libcamera soft ISP; draft DT (untested) |
 | camera (live) | `lineage-reference/camera-live.md` | live capture: per-sensor CCI master, I2C address, CSIPHY index, C-PHY/D-PHY lanes, reset/MCLK GPIOs, power order, EEPROM addresses, VCM 0x0c (unidentified IC) |
