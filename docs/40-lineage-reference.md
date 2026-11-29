@@ -28,3 +28,10 @@ The phone runs a working LineageOS A16 debug build (`android/`: `ro.debuggable=1
 6. Tools used for the captures: `tools/alsa-watch.c` (freestanding ALSA mixer watcher, aarch64 static; build recipe in its header and docs/40), `tools/lineage-survey.py`. Caveat from the call capture: write-only voice controls (`Voice Tx Mute`, `Voice Rx Gain`) cannot be read back, a follow-up with dynamic debug on q6voice would show them.
 
 7. Correction to docs/26: the "300 mA left by the bootloader" may simply be the last Android state; stock leaves MP2650 REG02 = 0x06 (300 mA) with charging disabled when full or unplugged. Round 2 of the charging capture (VOOC adapter, battery 30-50 %, trace_marker at every plug, kprobes on the VOOC functions, one long-lived reader instead of per-file `cat`) is listed at the end of the charging report.
+
+## Pitfalls on the reference phone (read before touching processes)
+- The Lineage image's `/vendor/etc/init/*.rc` launch about 15 daemons **under `strace`** (survey leftover): audio HAL, camera provider, GNSS, sensors HAL (multihal and qti), `loc_launcher`, `lowi`, `adsprpcd` x2, `qrtr-ns`, `pd-mapper`, `pm-service`, `pm-proxy`, `mdm_helper`, `tftp_server`. Output goes to `/data/local/tmp/tr/`.
+- **Never kill these `strace` processes.** `strace` is the parent: killing it kills the daemon. Killing the one around `mdm_helper` makes the esoc driver panic the phone (`mdm-4x esoc0: booting failed` -> `Kernel panic - not syncing: Panic requested on external modem boot failure`), and the phone lands in recovery (2026-11-29, pstore `dmesg-ramoops-0`).
+- `pidof strace` shows them even after `kill`; a plain `kill` does nothing, `kill -9` is the dangerous one. `TracerPid:` in `/proc/PID/status` tells whether a process is traced; your own captures attach with `strace -p` and are safe to kill.
+- Measurements that depend on idle power (standby) are not representative while these wrappers run; remove them from the rc files first (needs a vendor write, owner approval).
+
