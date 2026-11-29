@@ -25,3 +25,22 @@ Method: scripted run with notifications; ALSA PCM states and hw_params, ASoC DAP
 
 ## Still to capture
 SMS send and receive that actually succeeds (to another number, with the stale tracers removed), then decode the QMI/IMS exchange.
+
+
+## SMS, second capture (2026-11-29, SIM with an active plan, Airtel LTE)
+Replaces the failed self-send above. Setup: stale `strace` instances killed by PID first; then two SMS sent to another number and two received from another phone. Registered `airtel` LTE, voice and data IN_SERVICE, IMS registered (`ImsSmsDispatcher isAvailable: up=true, reg=true, cap=true`, IMS registration technology LTE).
+
+| step | result |
+|---|---|
+| send 1 (short) | `REQUEST_SEND_IMS_SMS` -> `mSendSmsResult = 1` (OK), `mNetworkErrorCode = -1`, answer after 2.6 s; Messaging app `SUCCEEDED` |
+| send 2 (about 160 chars, still one part) | same, answer after 1.5 s |
+| receive 1 and 2 | `UNSOL_INCOMING_IMS_SMS` -> `onSmsReceived format=3gpp` -> `injectSmsPdu` -> `GsmInboundSmsHandler` -> app; `REQUEST_ACK_IMS_SMS` sent 18 ms after the indication |
+| SMS database | 2 sent rows (type 2) and 2 received rows (type 1) in the window |
+
+Flow: Messaging app -> `SmsController.sendTextForSubscriber` -> `RILJ GET_SMSC_ADDRESS` (SIM value) -> `ImsSmsDispatcher.sendSms` (3GPP PDU, `Is Over Ims = true`, sms_tech 3) -> `QImsService ImsSmsImpl` -> `IImsRadio` (`vendor.qti.hardware.radio.ims@1.x`, hosted by `qcrild`, one instance per slot: `imsradio0` pid 1826, `imsradio1` pid 1862) -> QMI over QRTR to the modem (node 3, ports 0x3f/0x4b/...). The SMS goes over **IMS only**; the legacy path (`SEND_SMS` over CS or `qmi_wms`) was not used on this network.
+
+What this means for mainline:
+- ModemManager's SMS support is QMI WMS/CS or 3GPP SMS over a registered IMS stack the **modem** runs. On this phone the IMS client (Android `QImsService` + `qcrild` IImsRadio + `imsqmidaemon`/`imsdatadaemon`) configures the modem's IMS stack over QMI (IMS settings, IMS PDN) before any SMS goes out. Without that client the modem's IMS stack is not up, so mainline will only get SMS if (a) the network still offers SMS over SGs/CS fallback, or (b) we reproduce that QMI IMS setup. That has to be decided from a trace of the setup (below).
+- Delivery of the PDU is simple once IMS is registered: the send is one `REQUEST_SEND_IMS_SMS` carrying the 3GPP PDU and the answer is a result struct; receive is an unsolicited indication with the PDU and an ACK.
+
+Not decoded (capture gap): the QMI payloads. `strace -p <pid>` attached only to qcrild's first threads (88 threads, `-f` does not add existing siblings), so only 39 QRTR syscalls were recorded; the kernel has no `qrtr` trace event; the MHI IPC log holds ring addresses only. To decode: rerun with one `-p` per thread id (`/proc/PID/task/*`) on `qcrild`, `imsqmidaemon`, `imsdatadaemon` and also trace the IMS registration at boot or after toggling airplane mode (that is where the IMS settings/PDN QMI calls happen).
