@@ -122,3 +122,12 @@ Findings:
 - `cx`/`mx` stay at corner 48 because both GENI UARTs (`998000.serial` = the NCM debug shell UART path, `a90000.serial` console) are runtime-active; untested whether that blocks CXSD.
 - RPMh trace (`events/rpmh`) across a suspend: sleep (TCS 2) and wake (TCS 5) sets are programmed on the cluster PD notifier, but only BCM (interconnect) addresses `0x50000..0x5009c` appear in them; rpmhpd/regulator/XO sleep votes are cached from boot and not re-sent, so not visible. Not yet shown whether the cx/mx/XO sleep votes are correct.
 - Open: which vote keeps AOSD/CXSD from being entered (candidates: XO/LN-BB clocks used by the QCA6390, rpmh regulator sleep sets, interconnect BCM sleep votes, the GENI UARTs, a PSCI state that is not the system-level one). Next: dump the RSC TCS contents (`rpmh-rsc` debugfs), check clk-rpmh XO/`ln_bb_clk` sleep state, and compare against Lineage's sleep set trace.
+
+### Cumulative strip-down run (2026-11-30, `syncexp-2` ramboot, script `/root/cum.sh`)
+Everything that can be stopped from userland: ADSP and SLPI stopped, bluetooth/ModemManager/NetworkManager/wpa_supplicant stopped, rfkill block all, ath11k unbound, both PCIe endpoints removed, both `qcom-pcie` hosts unbound, then a 60 s s2idle. Result: `aosd`/`cxsd`/`ddr` still 0, cluster `S2idle` +1.
+State dumped right before the suspend (`/root/cum/pre-*`, `post-*`) shows what is still held, i.e. **the test setup itself, not a driver bug**:
+- `ae00000.display-subsystem` active (screen on): `mmcx` stays at corner 256 (`titan_top_gdsc`/`mvs*`/`mdss_gdsc` children), DDR/LLCC bandwidth vote 3.27 GB/s avg.
+- `a6f8800.usb` active (USB gadget, cable plugged): 1 GB/s peak 2.5 GB/s on `qns_gemnoc_sf`/`qnm_aggre1_noc`, `usb30_prim_gdsc` on.
+- `a90000.serial` runtime-active (console UART): `cx`/`mx` stay at corner 48, interconnect qup1 vote.
+- `1c00000.pcie` and `1c10000.pcie` still listed active in genpd after the unbind and `pcie_0_gdsc`/`pcie_2_gdsc` stay on (to be explained: probably a missing runtime-PM put on host unbind).
+Conclusion: all earlier "counts stay 0" runs were made USB-powered with the screen on, so they cannot show whether the SoC would sleep in a real standby (screen off, USB unplugged). Next: the same run unplugged with the display off.
