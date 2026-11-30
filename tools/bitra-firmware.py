@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "firmware" / "manifest.json"
 DEFAULT_OUT = ROOT / "third_party" / "firmware"
 VENDOR_DIR = "qcom/sm8250/realme/bitra"
-DSPS = ("adsp", "cdsp", "slpi")
+DSPS = ("adsp", "cdsp", "slpi", "venus")   # venus: the video codec (PAS 9), same MDT layout
 LF_URL = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/{}"
 OPEN_FILES = [  # (path in linux-firmware, what)
     ("qcom/a650_sqe.fw", "Adreno 650 command processor"),

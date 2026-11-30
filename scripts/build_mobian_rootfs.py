@@ -89,6 +89,9 @@ APPS = {"phosh": [
     "phosh-osk-stevia-uim", "gnome-bluetooth-sendto", "wl-clipboard", "wlr-randr",
     # load and GPU tests
     "stress-ng", "iperf3", "glmark2-es2-wayland",
+    # Recommends of the Mobian/Phosh metapackages that --no-install-recommends dropped (audit 2026-11-30 §3.1): lockscreen plugins, the Phosh sound
+    # theme, the touch-friendly Firefox defaults, the userspace OOM killer (with zram), and the ssh/rsync clients
+    "phosh-plugins", "sound-theme-phosh", "firefox-esr-mobile-config", "systemd-oomd", "openssh-client", "rsync",
 ]}
 
 
@@ -326,19 +329,6 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 """
-# The Mac re-creates its NCM interface a few minutes after boot when the link is idle (docs/known-issues.md, 2026-11-27: phone side healthy, rx/tx frozen). A little
-# traffic every few seconds is the cheapest test of "idle link gets dropped by the host"; test profile only.
-TEST_KEEPALIVE_UNIT = """[Unit]
-Description=Test image only: keep the USB link to the host busy (ping the neighbours on usb0 every 5 s)
-After=NetworkManager.service
-
-[Service]
-ExecStart=/bin/sh -c 'while :; do for ip in $(ip -4 neigh show dev usb0 | cut -d" " -f1); do ping -c1 -W1 -I usb0 $ip >/dev/null 2>&1; done; sleep 5; done'
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-"""
 # the agent moves files with `busybox-bitra nc HOST PORT` (Debian's busybox has no nc): wrapper around netcat-openbsd, -N = shut down the write side at EOF
 BUSYBOX_WRAPPER = """#!/bin/sh
 [ "$1" = nc ] || exec /usr/bin/busybox "$@"
@@ -351,7 +341,7 @@ RUST_HX = ROOT.parent / "hexagonrpc-rs"
 RUST_ISP = ROOT.parent / "iio-sensor-proxy-rs"
 
 
-def install_rust_daemons(root, qroot_rel):
+def install_rust_daemons(root, qroot_rel, rel):
     """Replace the two sensor daemons by our Rust rewrites (hexagonrpc-rs, iio-sensor-proxy-rs; arm64 builds in <repo>/.arm64, see their READMEs).
     The Debian packages stay installed (dependencies, D-Bus policy, polkit action) but the binaries live in /usr/local so an apt upgrade cannot put the C ones back."""
     bins = {"usr/local/bin/hexagonrpcd": RUST_HX / ".arm64/hexagonrpcd",
@@ -376,9 +366,11 @@ def install_rust_daemons(root, qroot_rel):
     put(root, "etc/systemd/system/hexagonrpcd.service", "".join(out))
     d = "etc/systemd/system/iio-sensor-proxy.service.d"
     put(root, f"{d}/rust.conf", "# our Rust rewrite (iio-sensor-proxy-rs); same bus name and API\n[Service]\nExecStart=\nExecStart=/usr/local/libexec/iio-sensor-proxy\n")
-    # the SSC magnetometer's hard-iron offset of this phone (stock values, uT); refined online by the daemon
-    put(root, "etc/udev/rules.d/82-bitra-ssc-mag.rules",
-        'SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{SSC_MAG_BIAS}="-41,97,-123"\n')
+    # the SSC magnetometer's hard-iron offset of THIS phone (uT; refined online by the daemon). Per-unit calibration: never in a release image (docs/38),
+    # where the daemon starts from zero and estimates the offset itself
+    if not rel:
+        put(root, "etc/udev/rules.d/82-bitra-ssc-mag.rules",
+            'SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{SSC_MAG_BIAS}="-41,97,-123"\n')
 
 
 def finish(a, root):
@@ -396,7 +388,6 @@ def finish(a, root):
         finally:
             subprocess.run(["umount", "-l", str(arch)], stderr=subprocess.DEVNULL)
         put(root, "etc/systemd/system/bitra-shell.service", TEST_SHELL_UNIT)
-        put(root, "etc/systemd/system/bitra-usb-keepalive.service", TEST_KEEPALIVE_UNIT)
         put(root, "usr/local/sbin/busybox-bitra", BUSYBOX_WRAPPER, 0o755)
     alp.install_modules(root)
     put(root, "etc/hostname", "bitra\n")
@@ -420,7 +411,7 @@ def finish(a, root):
             r = str(src.relative_to(OVERLAY))
             put(root, r, src.read_bytes(), 0o600 if "system-connections" in r else 0o755 if r.startswith("usr/local/") else 0o644)
     if a.rust_daemons:
-        install_rust_daemons(root, qroot_rel="usr/share/qcom/sm8250/realme/bitra")
+        install_rust_daemons(root, qroot_rel="usr/share/qcom/sm8250/realme/bitra", rel=rel)
     # bring-up tools (the same static helpers the initramfs carries) and the python tools
     for name, hdr in alp.TOOLS:
         put(root, f"usr/local/bin/{name}", alp.compile_tool(name, hdr).read_bytes(), 0o755)
@@ -447,7 +438,7 @@ def finish(a, root):
     cr(root, "/bin/chown", "-R", "1000:1000", "/home/bitra")
     # services
     if not rel:
-        cr(root, "systemctl", "enable", "bitra-usb-cleanup.service", "bitra-shell.service", "bitra-usb-keepalive.service")
+        cr(root, "systemctl", "enable", "bitra-usb-cleanup.service", "bitra-shell.service")
     for unit in ("greetd.service", "ssh.service", "NetworkManager.service", "ModemManager.service", "bluetooth.service", "systemd-timesyncd.service", "systemd-resolved.service"):
         cr(root, "systemctl", "enable", unit, check=False)
     cr(root, "systemctl", "set-default", "graphical.target")
@@ -469,7 +460,7 @@ def qcom_trees(root, rel):
     (root / fw).mkdir(parents=True, exist_ok=True)
     if not rel:
         dsp = ROOT / "third_party/firmware/qcom/sm8250/realme/bitra"
-        for pat in ("adsp.*", "slpi.*", "*.jsn"):   # *.jsn: protection-domain maps for pd-mapper
+        for pat in ("adsp.*", "cdsp.*", "slpi.*", "venus.*", "*.jsn"):   # *.jsn: protection-domain maps for pd-mapper
             for f in sorted(dsp.glob(pat)):
                 put(root, f"{fw}/{f.name}", f.read_bytes())
         zap = stock / "v-extract/vendor/firmware"
@@ -512,7 +503,8 @@ def make_image(a, root):
     img.unlink(missing_ok=True)
     used = int(subprocess.run(["du", "-sk", "--apparent-size", str(root)], capture_output=True, text=True, check=True).stdout.split()[0]) >> 10
     size = a.size_mb or int(used * 1.2) + 768
-    sh("mke2fs", "-q", "-t", "ext4", "-L", "bitra-root", "-d", root, "-E", "lazy_itable_init=1", img, f"{size}M")
+    # -b 4096 always: the UFS has 4 KiB logical sectors, and mke2fs would pick 1 KiB blocks for an image under 512 MiB
+    sh("mke2fs", "-q", "-t", "ext4", "-b", "4096", "-L", "bitra-root", "-d", root, "-E", "lazy_itable_init=1", img, f"{size}M")
     sh("e2fsck", "-fn", img)
     h = hashlib.sha256()
     with open(img, "rb") as f:

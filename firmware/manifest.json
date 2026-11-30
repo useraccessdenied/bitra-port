@@ -368,6 +368,84 @@
    "size": 8460,
    "sha256": "7e946eaee614e576fb679e1ad009ecb7913a016684bfafda1b04e2a67f2fa231",
    "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b00",
+   "size": 692,
+   "sha256": "f386dcd91ad0869655b48cb688ce68cfde25ba354362e0eb631267a1a6585ed5",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b01",
+   "size": 7528,
+   "sha256": "68b926776469372276220d1a935a72821d98b2262b01d2ce5c8f8314fa09c221",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b02",
+   "size": 300,
+   "sha256": "8468bc62cf385ba17a1744f1dd7b409160bcab2383c0874365dbcdde0e07bd8c",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b03",
+   "size": 20,
+   "sha256": "5c810efcddb8df1e523c99097d5609a278f722e56b7ce575e5ba1f04726e22f4",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b04",
+   "size": 20,
+   "sha256": "3bf87f35af71f1b9b62e9c8b15b5041e1e75a243ea58c574dc649cbc025e505c",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b05",
+   "size": 20,
+   "sha256": "7a1b9d5dff73c70276f9b18b6440f9a8d674b446ece36dc3f44dead3da04e5a8",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b06",
+   "size": 20,
+   "sha256": "c047e67c4b16a8630345deae029a22c3b245c35df5485e7e172b23a2380a6bd9",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b07",
+   "size": 24,
+   "sha256": "1881c2584c0e18865c5f1575905251e46795a98a1cbacb78a5ad4b8448cdfbbc",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b08",
+   "size": 16,
+   "sha256": "17b5bbea81099abafc9cf970586f97ee4d198e01dd80a7d63ef129f6407cc808",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b09",
+   "size": 885120,
+   "sha256": "925a64a14e66dd13838ff3e0f72e48019e7a2af0b3b1c6820760ec0b4cd806cd",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b10",
+   "size": 41488,
+   "sha256": "742ff56c8c97631a2f1e088f4970530b03b2088c30379b053df42d560ea9bf6b",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.b19",
+   "size": 32,
+   "sha256": "43b09596e1496809aaa964b34c146580f0566c86bc9d7218a1288fd15fb93424",
+   "group": "vendor"
+  },
+  {
+   "path": "qcom/sm8250/realme/bitra/venus.mdt",
+   "size": 8220,
+   "sha256": "d14362a27cdbe803757eef7e91ebf5d6d98a9b00cd6503244be592ace74d627d",
+   "group": "vendor"
   }
  ]
 }

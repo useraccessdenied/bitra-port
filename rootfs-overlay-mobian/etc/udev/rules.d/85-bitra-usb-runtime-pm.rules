@@ -1,0 +1,11 @@
+# USB controller runtime PM (audit 2026-11-30 §4.2 cause 2, docs/28). The legacy glue (a6f8800.usb, dwc3-qcom-legacy) and the DWC3 core
+# (a600000.usb) call pm_runtime_forbid() at probe, so while the phone is awake they hold usb30_prim_gdsc on and a 1 GB/s DDR bandwidth vote even
+# with nothing plugged in. "auto" lets them runtime-suspend when no cable is attached.
+# Escape hatch if the USB link stops working: add bitra.usb_rpm=off to the kernel command line.
+ACTION!="add", GOTO="bitra_usb_rpm_end"
+SUBSYSTEM!="platform", GOTO="bitra_usb_rpm_end"
+KERNEL!="a6f8800.usb|a600000.usb", GOTO="bitra_usb_rpm_end"
+IMPORT{cmdline}="bitra.usb_rpm"
+ENV{bitra.usb_rpm}=="off", GOTO="bitra_usb_rpm_end"
+TEST=="power/control", ATTR{power/control}="auto"
+LABEL="bitra_usb_rpm_end"

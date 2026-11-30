@@ -7,7 +7,7 @@
 --firmware-zip  optional realme firmware zip (firmware-update/modem.img); its DSP set is used instead of the one in the ROM package
 Layout (docs/38; mounted read-only by the initramfs, then bound by the rootfs):
   firmware/qcom/sdx55m/                modem images (sbl1.mbn, qdsp6sw.mbn, apps.mbn, ...) for the Sahara server
-  firmware/qcom/sm8250/realme/bitra/   adsp, cdsp, slpi sets (from modem.img) + a650_zap (GPU, from vendor)
+  firmware/qcom/sm8250/realme/bitra/   adsp, cdsp, slpi, venus sets (from modem.img) + a650_zap (GPU, from vendor)
   sensors/config/*.json                all sensor config JSONs (vendor + odm), not pruned
   sensors/sns_reg_config               default registry template
   VERSION  MANIFEST.sha256  PROPRIETARY.txt
@@ -66,7 +66,7 @@ def main():
         else:
             modem = tmp / "modem.img"; from_zip(a.rom_zip, "RADIO/modem.img", modem); src = a.rom_zip
         stage = tmp / "dsp"
-        bf.vendor_from_image(modem, stage, ["adsp", "cdsp", "slpi"])
+        bf.vendor_from_image(modem, stage, ["adsp", "cdsp", "slpi", "venus"])
         for f in (stage / bf.VENDOR_DIR).iterdir():
             shutil.copy2(f, tree / FWDIR / f.name)
         # SDX55M modem images (served to the modem by tools/modem-sahara.py; sbl1.mbn also goes to the kernel through BHI): image/sdx55m/* of modem.img

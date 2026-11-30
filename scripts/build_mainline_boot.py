@@ -63,6 +63,13 @@ echo "switching to $DEV (the shell connection will drop)"
 # the stock Android cmdline carries cgroup.memory=nokmem,nosocket; with it a 7.x kernel WARNs in set_shrinker_bit (mm/shrinker.c) when a
 # memcg-using service (OpenRC cgroups, the Phosh session) takes a THP fault; mainline does not need it
 b.CMDLINE = b.CMDLINE.replace("cgroup.memory=nokmem,nosocket ", "")
+# uart12 (the debug UART, no pins broken out) is disabled in the DT: it held a CX vote in the sleep set (docs/28), so drop its console and earlycon.
+# fw_devlink.sync_state=timeout goes FIRST: ABL keeps only the first 512 bytes, and the kernel default here is strict, which never releases the
+# bootloader's clock/GDSC votes while 3d6a000.gmu (never bound by a driver) blocks gcc/gpucc sync_state (audit 2026-11-30 §4.2 cause 3).
+for _arg in ("console=ttyMSM0,115200n8 ", "earlycon=msm_geni_serial,0xa90000 "):
+    assert _arg in b.CMDLINE, _arg
+    b.CMDLINE = b.CMDLINE.replace(_arg, "")
+b.CMDLINE = "fw_devlink.sync_state=timeout " + b.CMDLINE
 b.INIT = b.INIT.replace(
     'while true; do log "alive $(cat /proc/uptime | cut -d\' \' -f1)s"; sleep 10; done',
     SWITCHROOT_LOOP)
@@ -322,7 +329,7 @@ if sys.argv[2:3] not in (["--release"], ["--test"]):
     b.cpio_newc = _cpio_logo
 MAIN = Path(os.environ.get("MAINLINE_OUT", BITRA / "roms/mainline/out")) / "arch/arm64/boot"
 name = sys.argv[1]
-extra = "clk_ignore_unused pd_ignore_unused panic=0 consoleblank=0 earlycon=efifb keep_bootcon fw_devlink.sync_state=strict loglevel=4"
+extra = "clk_ignore_unused pd_ignore_unused panic=0 consoleblank=0 earlycon=efifb keep_bootcon loglevel=4"
 rest = sys.argv[2:]
 # --release: nothing on the framebuffer. No earlycon=efifb / keep_bootcon / console=tty0 (kernel and initramfs messages stay off the panel; the
 # serial console of the stock cmdline is unused), quiet + loglevel=0, no boot logo, no cursor. Same root and panic settings as the tested images.

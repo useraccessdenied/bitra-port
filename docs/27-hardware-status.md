@@ -6,6 +6,20 @@ Last full review: **2026-11-22** (quick tests of keys, haptics, NFC, suspend the
 Status: **Working** = verified on the phone | **Partial** = works with gaps (listed) | **Not working** = understood, not done | **Untested** = driver/device present, function not verified | **Not tried** = no work yet | **Skip** = decided not to support.
 "Verified" below means seen on the real phone in a session; details live in the doc named in the last column. Open upstream-side kernel bugs are in docs/24, deferred owner items in docs/known-issues.md.
 
+## Batch 1 from the LineageOS audit (2026-12-01, image `mobian-test-5`, built, NOT booted)
+Kernel `fdf523a26` (DT only) + config, boot `mobian-test-5.img`, rootfs `mobian-test-5` (docs/41). Every line below is **unverified on the phone**; check each and update its row.
+- **Audio, top mic**: AMIC5 on MIC BIAS3, micbias1/3 2.7 V, TX port map `<2 3 4 5>` (lineage-reference/audio.md §5.1). Expect stereo capture; the PipeWire mono remap (`50-bitra-mic.conf`) and the UCM are unchanged, so retest the bottom mic level first.
+- **Panel**: `vout-gpios` = tlmm 125 (driver drives it high at probe, low on power-off); check `/sys/kernel/debug/gpio` shows gpio125 out hi and that panel off/on and suspend still work.
+- **Haptics**: AW8697 IRQ on gpio47 (was the charger-error line 118). **TFA9874**: bogus reset GPIOs removed.
+- **CPU7**: 3187.2 MHz OPP added; check `scaling_available_frequencies` on policy7 and that the "failed to update OPP" warning is gone.
+- **CDSP** (PAS 18) and **Venus** (PAS 9, `venus.mdt` from the modem partition) enabled: check remoteproc state and `/dev/video*` (venus decoder/encoder).
+- **Flash LED**: both channels (`led-sources <1>, <2>`, 500 mA flash / 150 mA torch per channel); test the torch from Phosh quick settings.
+- **Debug UART uart12 disabled**, serial console/earlycon dropped from the cmdline; **`fw_devlink.sync_state=timeout`** first on the cmdline (bootloader clock/GDSC votes now released ~10 s after boot). Watch for display/UFS/USB regressions after the timeout.
+- **USB runtime PM**: udev `85-bitra-usb-runtime-pm.rules` sets `power/control=auto` on a6f8800.usb/a600000.usb (escape: `bitra.usb_rpm=off` on the cmdline). Check the USB link still comes up when plugged after a suspend.
+- PM8009 and `/qca639x` removed; XBL UEFI log and kboot log carve-outs reserved.
+- Config: `BT_RFCOMM`(+TTY), `MHI_NET`, `RMNET` (with `ETHERNET`, only the Qualcomm vendor menu), `VIDEO_HI846` as modules; `QRTR_MHI` was already built in.
+- Userspace: `bitra-usb-keepalive` removed (it woke the CPU every 5 s); `phosh-plugins`, `sound-theme-phosh`, `firefox-esr-mobile-config`, `systemd-oomd`, `openssh-client`, `rsync` installed; `mke2fs -b 4096`; the per-unit `SSC_MAG_BIAS` rule only in non-release images.
+
 ## Release 0.5 owner verification (2026-11-27, flashed: boot.img + super.img + userdata.img, docs/38)
 Verified by the owner on the flashed release images: UI smooth (GPU with the ZAP shader from boot.img), **Bluetooth pairs**, **audio works**, **Phosh auto-rotate works**, **Wi-Fi solid** (5 GHz, 80 MHz 2x2, link rate 650/780 Mbit/s at -62 dBm; power save is on; throughput not measured on a LAN peer, internet downloads were limited by the remote servers). Verified over ssh: accelerometer, light, proximity and magnetometer readings, ADSP/SLPI boot at ~4 s without help, wlan0 with the OEM board data. Not yet tried: compass heading (owner will), Wi-Fi WoWLAN/roaming, A2DP/HFP details. The status rows below are older and say less than this.
 
