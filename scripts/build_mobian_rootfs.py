@@ -42,9 +42,7 @@ BASE_INCLUDE = ["systemd", "systemd-sysv", "dbus", "udev", "ca-certificates", "d
 
 # What goes into the image. Standard Mobian/Debian packages wherever one exists; the comment says which Alpine workaround each one replaces.
 PACKAGES = [
-    # the Mobian phone stack: Phosh session, feedbackd, ModemManager + Calls + Chatty (SMS), NetworkManager, PipeWire/WirePlumber, iio-sensor-proxy,
-    # time (systemd-timesyncd), bluez, wpa_supplicant; mobian-tweaks add the phone defaults (docs/37 table)
-    "mobian-phosh-phone",
+    # (the variant's Mobian phone metapackage comes first, see VARIANTS)
     # Qualcomm support set: rmtfs, tqftpserv, protection-domain-mapper (pd-mapper), qrtr-tools, libqmi-utils, droid-juicer (first-boot firmware extraction),
     # firmware-atheros (ath11k/QCA6390 + Bluetooth), firmware-qcom-soc (Adreno, venus), systemd-zram-generator, mobile-usb-networking
     "qcom-support-common",
@@ -67,7 +65,13 @@ PACKAGES = [
     "i2c-tools", "evtest", "htop", "nano", "strace", "tcpdump", "curl", "wget", "pciutils", "usbutils", "less", "iputils-ping", "bash-completion",
     "bluez-tools", "iw", "rfkill", "wireless-regdb", "kbd", "ethtool",
 ]
-VARIANTS = {"phosh": PACKAGES}
+VARIANTS = {
+    # the Mobian phone stack: Phosh session, feedbackd, ModemManager + Calls + Chatty (SMS), NetworkManager, PipeWire/WirePlumber, iio-sensor-proxy,
+    # time (systemd-timesyncd), bluez, wpa_supplicant; mobian-tweaks add the phone defaults (docs/37 table)
+    "phosh": ["mobian-phosh-phone"] + PACKAGES,
+    # Plasma Mobile 6 (Mobian's metapackage: plasma-mobile-core + plasma-dialer, spacebar, PIM; same ModemManager/NetworkManager/PipeWire base)
+    "plasma": ["mobian-plasma-mobile-phone"] + PACKAGES,
+}
 
 # Apps needed to test every hardware block from the touch screen (a separate cached apt layer: changing this list does not redo the core install).
 APPS = {"phosh": [
@@ -92,6 +96,20 @@ APPS = {"phosh": [
     # Recommends of the Mobian/Phosh metapackages that --no-install-recommends dropped (audit 2026-11-30 §3.1): lockscreen plugins, the Phosh sound
     # theme, the touch-friendly Firefox defaults, the userspace OOM killer (with zram), and the ssh/rsync clients
     "phosh-plugins", "sound-theme-phosh", "firefox-esr-mobile-config", "systemd-oomd", "openssh-client", "rsync",
+], "plasma": [
+    # the Plasma Mobile app set (Dolphin, Kalk, Clock, Weather, Koko, Okular, Qrca, Kasts, Alligator, Marknote, Plasma Camera, PIM) plus the
+    # Recommends that --no-install-recommends drops: haptics bridge for feedback (hfd-service), tweaks, wallpapers
+    "plasma-mobile-full", "plasma-mobile-tweaks", "plasma-workspace-wallpapers", "hfd-service",
+    # telephony contacts, camera tools (same as the Phosh image), maps, audio/video
+    "plasma-phonebook", "megapixels", "libcamera-tools", "v4l-utils", "gstreamer1.0-libcamera", "pipewire-libcamera", "marble-maps",
+    "elisa", "haruna", "pavucontrol-qt",
+    # NFC, sensors, power and battery (same as the Phosh image)
+    "neard", "neard-tools", "libnfc-bin", "powertop", "upower", "power-profiles-daemon", "lm-sensors",
+    # everyday and system
+    "angelfish", "firefox-esr", "firefox-esr-mobile-config", "qmlkonsole", "discover", "plasma-systemmonitor", "kinfocenter", "wl-clipboard",
+    # load and GPU tests
+    "stress-ng", "iperf3", "glmark2-es2-wayland",
+    "systemd-oomd", "openssh-client", "rsync",
 ]}
 
 
@@ -299,14 +317,19 @@ def put(root, rel, data, mode=0o644):
     p.chmod(mode)
 
 
+# a display manager exports XDG_CURRENT_DESKTOP from the session file (DesktopNames); without it apps restricted by OnlyShowIn are hidden
+SESSIONS = {
+    "phosh": "env XDG_CURRENT_DESKTOP=Phosh:GNOME XDG_SESSION_DESKTOP=phosh XDG_SESSION_TYPE=wayland DESKTOP_SESSION=phosh phosh-session",
+    # Exec= of /usr/share/wayland-sessions/plasma-mobile.desktop, checked in finish()
+    "plasma": "env XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE XDG_SESSION_TYPE=wayland DESKTOP_SESSION=plasma-mobile @PLASMA_EXEC@",
+}
 GREETD = """[terminal]
 vt = 7
 
-# Autologin straight into the Phosh session for the bitra user (docs/37; Mobian trixie uses the phrog greeter, which is not in forky). If the session ends
+# Autologin straight into the phone session for the bitra user (docs/37; Mobian trixie uses the phrog greeter, which is not in forky). If the session ends
 # greetd falls back to the text greeter below.
 [initial_session]
-# a display manager exports XDG_CURRENT_DESKTOP from the session file (DesktopNames=Phosh;GNOME); without it Settings and Mobile Settings are hidden (OnlyShowIn)
-command = "env XDG_CURRENT_DESKTOP=Phosh:GNOME XDG_SESSION_DESKTOP=phosh XDG_SESSION_TYPE=wayland DESKTOP_SESSION=phosh phosh-session"
+command = "@SESSION@"
 user = "bitra"
 
 [default_session]
@@ -373,6 +396,91 @@ def install_rust_daemons(root, qroot_rel, rel):
             'SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{SSC_MAG_BIAS}="-41,97,-123"\n')
 
 
+# The Rust ports of 2026-12-01 (sibling repos, AI-written, tested on mocks only; each repo's README says what is unverified). Binaries go to
+# /usr/local so apt cannot put the C ones back; units and drop-ins are copied from each repo's data/ with their /usr/{bin,libexec} paths rewritten.
+# enable: True = enable the unit, False = install only, None = leave the package's own enable state (drop-ins over Debian units).
+RUST_PORTS = [
+    # flashless SDX55M supervisor (Sahara, EFS sync, TFTP over QRTR instance 3): needs per-unit images seeded in /var/lib/bitra-modem, and the
+    # modem is not started at boot yet: installed, not enabled
+    {"repo": "sdx55d", "bins": {"usr/local/libexec/sdx55d": ".arm64/release/sdx55d"},
+     "units": {"etc/systemd/system/sdx55d.service": "data/sdx55d.service"}, "files": {"etc/sdx55d.conf": "data/sdx55d.conf"},
+     "enable": {"sdx55d.service": False}},
+    # qrtr-ns / pd-mapper replace Debian's units of the same name; both no-op on bitra (the kernel has the name service and CONFIG_QCOM_PD_MAPPER);
+    # pd-mapper-supplement stays off (the kernel's PDR client drops its locator when any locator goes away)
+    {"repo": "qrtr-tools-rs", "bins": {f"usr/local/bin/{b}": f".arm64/{b}" for b in ("qrtr-ns", "qrtr-lookup", "qrtr-cfg", "pd-mapper")},
+     "units": {"etc/systemd/system/qrtr-ns.service": "data/qrtr-ns.service", "etc/systemd/system/pd-mapper.service": "data/pd-mapper.service",
+               "etc/systemd/system/pd-mapper-supplement.service": "data/pd-mapper-supplement.service"},
+     "enable": {"qrtr-ns.service": True, "pd-mapper.service": True, "pd-mapper-supplement.service": False}},
+    # neard: drop-in over Debian's neard.service (same bus name and policy); not started at boot until a supervised first run on the phone
+    {"repo": "neard-rs", "bins": {"usr/local/libexec/neard-rs/neard": ".arm64/neard"},
+     "units": {"etc/systemd/system/neard.service.d/neard-rs.conf": "data/neard.service.d/neard-rs.conf"},
+     "files": {"etc/neard/main.conf": "data/main.conf"}, "enable": {"neard.service": False}},
+    # AP-side IMS data service: the unit has ConditionPathExists=/etc/ims-pdn.conf, which is not shipped (the QMI service id is still unknown)
+    {"repo": "ims-pdn-rs", "bins": {"usr/local/libexec/ims-pdn": ".arm64/ims-pdn"},
+     "units": {"etc/systemd/system/ims-pdn.service": "data/ims-pdn.service"},
+     "files": {"usr/share/doc/ims-pdn/ims-pdn.conf.example": "data/ims-pdn.conf.example"}, "enable": {"ims-pdn.service": True}},
+    # q6voiced: drop-in over Debian's unit; idles without a voice PCM (no q6voice/voice_mhi kernel driver yet)
+    {"repo": "q6voiced-rs", "bins": {"usr/local/libexec/q6voiced-rs": ".arm64/q6voiced"},
+     "units": {"etc/systemd/system/q6voiced.service.d/q6voiced-rs.conf": "data/q6voiced.service.d/q6voiced-rs.conf"},
+     "files": {"etc/q6voiced.conf": "data/q6voiced.conf"}, "enable": {"q6voiced.service": None},
+     # the top TFA9874 is also the earpiece: no call audio at loudspeaker gain next to the ear until tfa987x has a receiver gain control
+     "edit": {"etc/q6voiced.conf": ("earpiece_fallback = speaker", "earpiece_fallback = refuse")}},
+    # QMI LOC time + XTRA injector: waits on epoll for the LOC service, downloads nothing until it exists and a default route is up
+    {"repo": "qmi-gnss-xtra-rs", "bins": {"usr/local/libexec/qmi-gnss-xtra": ".arm64/release/qmi-gnss-xtra",
+                                          "usr/local/bin/gnss-status": ".arm64/release/gnss-status"},
+     "units": {"etc/systemd/system/qmi-gnss-xtra.service": "data/qmi-gnss-xtra.service"}, "files": {"etc/qmi-gnss-xtra.conf": "data/qmi-gnss-xtra.conf"},
+     "enable": {"qmi-gnss-xtra.service": True}},
+    # thermal/power supervisor: read-only on the charger by construction; installed, not enabled until checked on the phone
+    {"repo": "bitra-powerd", "bins": {"usr/local/libexec/bitra-powerd": ".arm64/bitra-powerd", "usr/local/bin/bitra-powerctl": ".arm64/bitra-powerctl"},
+     "units": {"etc/systemd/system/bitra-powerd.service": "data/bitra-powerd.service"},
+     "files": {"etc/bitra-powerd.conf": "data/bitra-powerd.conf", "usr/share/dbus-1/system.d/org.bitra.PowerD.conf": "data/org.bitra.PowerD.conf"},
+     "enable": {"bitra-powerd.service": False}},
+    # bootmac: same MACs as Debian's script (56 vectors), race-free (.link file before udev, BT via the mgmt socket). Installed, NOT active: Debian's
+    # bootmac stays in charge until the owner compares `bootmac -g -w/-b` on the phone. To switch: copy the rule from /usr/share/bootmac-rs to
+    # /etc/udev/rules.d, enable bootmac-rs-wlan-link.service, and link 90-bootmac-{wifi,bluetooth}.rules and bootmac-bluetooth.service to /dev/null
+    {"repo": "bootmac-rs", "bins": {"usr/local/libexec/bootmac-rs/bootmac": ".arm64/release/bootmac"},
+     "units": {"etc/systemd/system/bootmac-rs-wlan-link.service": "data/bootmac-rs-wlan-link.service",
+               "etc/systemd/system/bootmac-rs-bluetooth.service": "data/bootmac-rs-bluetooth.service",
+               "usr/share/bootmac-rs/91-bootmac-rs-bluetooth.rules": "data/91-bootmac-rs-bluetooth.rules",
+               "usr/share/bootmac-rs/91-bootmac-rs-wlan.rules": "data/alternatives/91-bootmac-rs-wlan.rules"},
+     "enable": {"bootmac-rs-wlan-link.service": False, "bootmac-rs-bluetooth.service": False}},
+]
+
+
+def install_rust_ports(root):
+    """install the RUST_PORTS table; every source must exist (build the arm64 binaries in each repo first)"""
+    manifest = []
+    for port in RUST_PORTS:
+        repo = ROOT.parent / port["repo"]
+        rev = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip() or "?"
+        for dst, src in port["bins"].items():
+            p = repo / src
+            if not p.is_file():
+                sys.exit(f"--rust-ports: {p} missing (arm64 build of {port['repo']}, see its README) or pass --no-rust-ports")
+            data = p.read_bytes()
+            put(root, dst, data, 0o755)
+            manifest.append(f"{hashlib.sha256(data).hexdigest()}  /{dst}  ({port['repo']} {rev})")
+        for dst, src in port.get("units", {}).items():
+            text = (repo / src).read_text()
+            text = re.sub(r"(?m)^(ExecStart(?:Pre|Post)?=-?)/usr/(bin|libexec)/", r"\1/usr/local/\2/", text)
+            text = re.sub(r'(RUN\+="|ExecStart=\S*?)/usr/libexec/', r"\1/usr/local/libexec/", text)   # udev RUN and leftovers
+            put(root, dst, text)
+        for dst, src in port.get("files", {}).items():
+            put(root, dst, (repo / src).read_bytes())
+        for dst, (old, new) in port.get("edit", {}).items():
+            text = (root / dst).read_text()
+            if old not in text:
+                sys.exit(f"{port['repo']}: '{old}' not found in {dst}")
+            put(root, dst, text.replace(old, new))
+        for unit, on in port.get("enable", {}).items():
+            if on is True:
+                cr(root, "systemctl", "enable", unit)
+            elif on is False:
+                cr(root, "systemctl", "disable", unit, check=False)
+    put(root, "usr/share/doc/bitra/rust-ports.sha256", "\n".join(manifest) + "\n")
+    print("rust ports:\n  " + "\n  ".join(manifest))
+
+
 def finish(a, root):
     """everything device specific on top of the package layers"""
     rel = a.release
@@ -401,10 +509,18 @@ def finish(a, root):
     # no readable RTC (the PMIC RTC is read-only, docs/37): systemd-timesyncd's lower bound for the clock is the mtime of its saved clock file; start at build time
     put(root, "var/lib/systemd/timesync/clock", "")
     os.utime(root / "var/lib/systemd/timesync/clock", (time.time(), time.time()))
-    put(root, "etc/motd", "bitra (realme GT Neo 2) - Mobian (Debian %s) on mainline Linux\n" % a.suite)
+    put(root, "etc/motd", "bitra (realme GT Neo 2) - Mobian %s (Debian %s) on mainline Linux\n" % ("Plasma Mobile" if a.variant == "plasma" else "Phosh", a.suite))
     (root / "etc/resolv.conf").unlink(missing_ok=True)
     (root / "etc/resolv.conf").symlink_to("../run/systemd/resolve/stub-resolv.conf")
-    put(root, "etc/greetd/config.toml", GREETD)
+    session = SESSIONS[a.variant]
+    if "@PLASMA_EXEC@" in session:
+        desk = (root / "usr/share/wayland-sessions/plasma-mobile.desktop").read_text()
+        exe = re.search(r"^Exec=(\S.*)$", desk, re.M)
+        if exe is None:
+            sys.exit("plasma-mobile.desktop has no Exec= line")
+        session = session.replace("@PLASMA_EXEC@", exe.group(1).strip())
+        print("plasma session:", session)
+    put(root, "etc/greetd/config.toml", GREETD.replace("@SESSION@", session))
     # the overlay (units, NetworkManager, sshd, journald, PipeWire, udev, ALSA UCM) is copied as is
     for src in sorted(OVERLAY.rglob("*")):
         if src.is_file():
@@ -442,6 +558,8 @@ def finish(a, root):
     for unit in ("greetd.service", "ssh.service", "NetworkManager.service", "ModemManager.service", "bluetooth.service", "systemd-timesyncd.service", "systemd-resolved.service"):
         cr(root, "systemctl", "enable", unit, check=False)
     cr(root, "systemctl", "set-default", "graphical.target")
+    if a.rust_ports:
+        install_rust_ports(root)   # after the package enables above, so its enable/disable decisions win
     if not rel:
         cr(root, "systemctl", "mask", "droid-juicer.service")   # first-boot firmware extraction (reboots); dev images carry the firmware, see docs/41
         # Mobian's userspace USB gadget (configfs) would fight with the NCM gadget the boot image's initramfs already holds on the UDC (the agent link, 192.168.2.15);
@@ -522,6 +640,8 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "releases/mobian-rootfs.ext4"))
     ap.add_argument("--release", action="store_true", help="production profile: no per-unit data, no baked ssh keys")
     ap.add_argument("--rust-daemons", action=argparse.BooleanOptionalAction, default=True, help="install hexagonrpc-rs and iio-sensor-proxy-rs (arm64 builds in their .arm64 dirs) instead of the C daemons (default on; --no-rust-daemons: Debian's hexagonrpcd 0.4 + iio-sensor-proxy 3.9)")
+    ap.add_argument("--rust-ports", action=argparse.BooleanOptionalAction, default=True, help="install the Rust ports of RUST_PORTS (sdx55d, qrtr tools, "
+                    "neard, ims-pdn, q6voiced, qmi-gnss-xtra, bitra-powerd, bootmac; arm64 builds in each repo) (default on)")
     ap.add_argument("--rebuild-base", action="store_true", help="redo the debootstrap stage")
     ap.add_argument("--extra-package", action="append", default=[], help="additional Debian/Mobian package (repeatable)")
     ap.add_argument("--extra-app", action="append", default=[], help="additional app package for the apps layer (repeatable)")

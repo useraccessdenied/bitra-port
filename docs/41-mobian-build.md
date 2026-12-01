@@ -102,3 +102,19 @@ Owner decisions (2026-12-01): no USB-NCM keepalive (debugging moves to tailscale
 - Rootfs: `bitra-usb-keepalive` removed; dropped Recommends installed (`phosh-plugins`, `sound-theme-phosh`, `firefox-esr-mobile-config`, `systemd-oomd`, `openssh-client`, `rsync`); `85-bitra-usb-runtime-pm.rules` (escape `bitra.usb_rpm=off`); CDSP and Venus firmware added; `mke2fs -b 4096`; `SSC_MAG_BIAS` only in non-release builds. The gsd-power suspend timeout is set by the owner in Phosh settings (60 s), not in the image.
 - `releases/mobian-test-5/`: `boot.img` `458364da...6be6a`, `userdata.img` (sparse, img2simg) `192e6c3c...a49c`, raw ext4 `0860a266...c85b` (simg2img round trip verified). Same flash procedure as test-4 (erase `userdata`, `boot`, `userdata` last, readback).
 - Fallback: `mobian-test-4` (boot.img alone restores the previous kernel/cmdline; its userdata still works with it).
+
+## Images `mobian-test-6` (Phosh) and `plasma-test-1` (Plasma Mobile) (2026-12-01, built, NOT flashed): the Rust ports
+Same kernel and `boot.img` as `mobian-test-5` (`458364da...6be6a`). New: the eight Rust ports (`RUST_PORTS` in the builder, `--no-rust-ports` to leave them out),
+binaries in `/usr/local`, sha256 + source commit of each in `/usr/share/doc/bitra/rust-ports.sha256`. All AI-written, tested on mocks only, never run on the phone.
+| Port (repo, commit) | Replaces | State in the image |
+|---|---|---|
+| `qrtr-tools-rs` a30ad2f | Debian `qrtr-ns.service`, `pd-mapper.service`, `qrtr-lookup` | enabled; both units are skipped by systemd on bitra (in-kernel name service and `CONFIG_QCOM_PD_MAPPER`); `pd-mapper-supplement` off |
+| `ims-pdn-rs` 8a12124 | stock `imsdatadaemon` | enabled, but `ConditionPathExists=/etc/ims-pdn.conf` (not shipped: QMI service id unknown) |
+| `qmi-gnss-xtra-rs` fdbaa94 | (new) XTRA/time injection, `gnss-status` | enabled; waits on epoll for LOC (0x10), downloads nothing before it exists |
+| `q6voiced-rs` 353822b | Debian `q6voiced` (drop-in) | enabled (Debian unit); idles without a voice PCM; `earpiece_fallback = refuse` |
+| `sdx55d` 0a3781b | `tqftpserv` inst 3, `modem-sahara.py`/`modem-tftp.py`, stock `mdm_helper`/`ks` | installed, off (needs `/var/lib/bitra-modem` seeded) |
+| `neard-rs` f9f1504 | Debian `neard` (drop-in) | installed, `neard.service` off until a supervised first run |
+| `bitra-powerd` 7f016e2 | (new) thermal/power supervisor, `bitra-powerctl` | installed, off until checked on the phone; charger is read-only by construction |
+| `bootmac-rs` f61c06d | Debian `bootmac` | installed, inactive (Debian's rules stay); switch steps in the builder comment and the repo README |
+- Plasma image: Mobian `mobian-plasma-mobile-phone` + `plasma-mobile-full`, greetd autologin into `startplasmamobile` (Exec of the installed session file), same hardware/test packages and overlay as Phosh.
+- `releases/mobian-test-6/`: `userdata.img` `99744cd7...1df3`, raw `3c36a95d...64ce`. `releases/plasma-test-1/`: `userdata.img` `ea0ebb11...d7ce`, raw `50731d15...c175`. Both round-trip verified; `boot.img` in each is the test-5 one.
