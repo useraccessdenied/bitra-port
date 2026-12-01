@@ -6,8 +6,9 @@ Last full review: **2026-11-22** (quick tests of keys, haptics, NFC, suspend the
 Status: **Working** = verified on the phone | **Partial** = works with gaps (listed) | **Not working** = understood, not done | **Untested** = driver/device present, function not verified | **Not tried** = no work yet | **Skip** = decided not to support.
 "Verified" below means seen on the real phone in a session; details live in the doc named in the last column. Open upstream-side kernel bugs are in docs/24, deferred owner items in docs/known-issues.md.
 
-## Batch 1 from the LineageOS audit (2026-12-01, image `mobian-test-5`, built, NOT booted)
-Kernel `fdf523a26` (DT only) + config, boot `mobian-test-5.img`, rootfs `mobian-test-5` (docs/41). Every line below is **unverified on the phone**; check each and update its row.
+## Batch 1 from the LineageOS audit (2026-12-01, flashed as `mobian-test-6`)
+Kernel `fdf523a26` (DT only) + config, boot `mobian-test-5.img` (also used by `mobian-test-6`), rootfs `mobian-test-6` (docs/41).
+**Owner-verified on `mobian-test-6` (2026-12-01)**: panel off/on works (gpio125), haptics work, flash LED works, microphone and speaker work. Verified over ssh: CDSP up, Venus `/dev/video0`/`video1`, `sync_state` forced at 17.4 s with no regression seen, USB runtime PM `auto` on both nodes. Still open: overnight standby (owner testing), CPU7 3187.2 MHz OPP, USB link after a suspend, stereo capture details.
 - **Audio, top mic**: AMIC5 on MIC BIAS3, micbias1/3 2.7 V, TX port map `<2 3 4 5>` (lineage-reference/audio.md §5.1). Expect stereo capture; the PipeWire mono remap (`50-bitra-mic.conf`) and the UCM are unchanged, so retest the bottom mic level first.
 - **Panel**: `vout-gpios` = tlmm 125 (driver drives it high at probe, low on power-off); check `/sys/kernel/debug/gpio` shows gpio125 out hi and that panel off/on and suspend still work.
 - **Haptics**: AW8697 IRQ on gpio47 (was the charger-error line 118). **TFA9874**: bogus reset GPIOs removed.
