@@ -451,3 +451,20 @@ What the registers said (SM8250, first-hand):
 - MDP_TOP (0xae01000): DISP_INTF_SEL 0, SSPP_SPARE 0, SPLIT_DISPLAY_EN 0. Not reached: CTL/LM/pipes, so the framebuffer's pipe, stride and format are still unknown.
 - At the end the phone was reset by the loader ("OPENDUET: RESET ASKED"); the last photo shows a magenta band at the top of the panel at that moment.
 - The 2.2 s per read also meant the ring/Linux read-back was not tried (no Linux session yet).
+
+### Display summary (bitra-disp3.img, 2026-12-20): what scans out, and what that means for GPU step 22
+
+Read from one photo of the DISPLAY SUMMARY block (display_probe=2, full run, no false hang lines; the kernel went on to launchd):
+- **vig0 is the active pipe** (staged in ctl0, mixer LM0, blend stage 4; fetch_pipe_active 0): SRC0_ADDR **0x9c000000** (a physical address, inside the
+  firmware's 0x9c000000..0x9e300000 reservation, not an IOVA), **stride 4320** (= 1080 x 4, NOT a multiple of 64), 1080x2400, SRC_FORMAT 0x237ff
+  (4 bytes a pixel), fetch mode 0 (linear, no UBWC fetch). The other seven pipes (vig1-3, dma0-3) are idle (all zero).
+- **Autorefresh is ON**: INTF_1 tear_autorefresh_config 0x80000001 (enable, frame count 1), tear_check_en 1, vsync_cfg 0x180042, sync_thresh 0x50004.
+  The earlier run measured 121 frames in 1.001 s: the panel is refreshed at 120 Hz without anybody kicking it. So whatever is in the buffer at 0x9c000000
+  appears on the panel by itself: step 22 needs no display bring-up.
+- **DSI0**: STATUS0 0x5, TRIG_CTRL 0x4 with BLOCK_DMA_WITHIN_FRAME (bit 12) CLEAR, CMD_DMA_CTRL 0x14000000, CMD_MDP_STREAM0_CTRL 0x4390039,
+  COMPRESSION_MODE_CTRL 0x3901 (DSC). With autorefresh running back to back and bit 12 clear, a DCS write cannot find a gap: the first hypothesis for the
+  stalled backlight=2 write stays; Linux sets bit 12 (dsi_host.c) and backlight.c does not.
+- GPU consequence: RB_2D_DST_PITCH is in units of 64 bytes, and 4320 is not a multiple of 64, so a 2D blit cannot take the panel's stride as its pitch. A
+  solid fill of whole rows does not need to: four rows are 17280 bytes = 270 x 64, so the frame can be filled as 600 rows of 4320 pixels with pitch 17280.
+  Anything that needs the true 1080-pixel rows (a picture) needs a buffer of the GPU's own and a re-point of the pipe (SRC0_ADDR/YSTRIDE0 + CTL flush).
+- Probe bug seen: the summary says "INTF_1 frame rate not measured" although the run measures it (the summary state is reset after the measurement).
