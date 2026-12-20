@@ -115,8 +115,9 @@ def main():
     ap.add_argument('--go', action='store_true', help="the owner said go for THIS image: really boot it (default: print the plan only)")
     ap.add_argument('--mac', default='mac', help='ssh name of the machine the phone is plugged into (fastboot)')
     ap.add_argument('--phone', default='bitra', help="ssh name of the phone's Linux (Tailscale)")
-    ap.add_argument('--expect', action='append', default=[], metavar='REGEX', help='a line the log must contain (repeatable)')
-    ap.add_argument('--forbid', action='append', default=[], metavar='REGEX', help='a line the log must NOT contain (repeatable)')
+    ap.add_argument('--expect', action='append', default=[], metavar='TEXT', help='text the log must contain (repeatable; literal, or a regex with --regex)')
+    ap.add_argument('--forbid', action='append', default=[], metavar='TEXT', help='text the log must NOT contain (repeatable; literal, or a regex with --regex)')
+    ap.add_argument('--regex', action='store_true', help='read --expect/--forbid as regular expressions (default: literal text)')
     ap.add_argument('--module-src', default=None, help='a xnulog.ko built for the phone\'s running kernel: copied to ~/xnulog.ko when the phone has none or another vermagic')
     ap.add_argument('--module', default='xnulog.ko', help='xnulog.ko on the phone (relative to its home directory)')
     ap.add_argument('--return-timeout', type=int, default=600, help='seconds to wait for the phone to come back in Linux')
@@ -235,11 +236,11 @@ def finish(a, name, digest):
         say('the kernel ring could not be read')
     bad = 0
     for pat in a.expect:
-        ok = re.search(pat, full, re.M) is not None
+        ok = re.search(pat if a.regex else re.escape(pat), full, re.M) is not None
         say('%s expected: %s' % ('ok  ' if ok else 'MISSING', pat))
         bad += not ok
     for pat in a.forbid:
-        hit = re.search(pat, full, re.M)
+        hit = re.search(pat if a.regex else re.escape(pat), full, re.M)
         say('%s forbidden: %s' % ('FOUND' if hit else 'ok   ', pat))
         bad += bool(hit)
     if not log or all('NOT READ' in x for x in log):
