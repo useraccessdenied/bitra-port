@@ -427,3 +427,27 @@ read back by tools/apfs/apfs.py with identical sha256. Not in any repo.
 - "the page reads 0x600dc0de: THE 3D CORE WRITES OUR MEMORY ON COMMAND": the first write by the GPU, through SMMU context 0 into the scratch page (RW, unprivileged, uncached), seen by the CPU after a cache invalidate.
 - Stop: cp_rb_rptr 17 of 17, GMU sees the core busy 0x30000000 (as in step 20), GBIF halted and let go (GBIF_HALT 0), slumber accepted, GX off, PAS shutdown 0, SMMU undone; launchd started; no hang, no fault (sGFSR 0).
 - GPU core bring-up through steps 1-21 is done on the phone: GMU, power, SMMU, zap shader, command processor, a write to memory. Step 22 (a frame filled by the GPU on the panel) needs the display (MDP) which is still blocked (docs/27).
+
+## Display, first read-only run (2026-12-20, bitra-disp.img: display_probe=2, first run of the RAM log ring)
+
+Photos only (the ring's reader needs Linux). The run did not hang: every read came back with a value. Two faults of the probe itself
+made it slow and noisy, both fixed afterwards (commit "display_probe honours adreno_pause"): `adreno_pause` was parsed after `display_probe`
+ran, so every read waited the default 2200 ms (the loader's 150 s ended the run after about 70 reads, at MDP_TOP SPLIT_UPPER_PIPE_CTRL, before
+the pipes/CTL/LM were reached), and `get()` armed the hang watcher before that wait, so every read printed "THE BUS HUNG ... not come back in
+3xx ms" although it came back with its value. Those lines in this run are false.
+
+What the registers said (SM8250, first-hand):
+- Clocks: gcc disp_ahb 0x1, dispcc mdss_mdp 0x221 (on), pclk0 0x1, byte0 0x1, byte0_intf 0x1, esc0 0x1, vsync 0x1, mdss_ahb 0x1, mdp_lut 0x220;
+  mdss_core_gdscr 0xf822f000 (on); gcc disp_hf_axi 0x4221, disp_sf_axi 0x80004220 (CLK_OFF set), disp_xo 0x80000000 (off).
+  Sources: mdp_clk_src cfg 0x100105, pclk0 cfg 0x100, byte0 cfg 0x101.
+- INTF_1 (0xae6b800): timing_engine_en 0 and all timing registers 0 (command mode), but the frame counter runs: 121 frames in 1.001 s
+  (frame 17394 -> 17515): the panel is refreshed at 120 Hz by someone, with the scan line moving (so the pipeline does autorefresh/TE kicks).
+- DSI0 (0xae94000): HW_VERSION 0x20040000, CTRL 0x1f5, STATUS0 0x5 (the stuck value of the backlight=2 run, seen again with nothing sending),
+  FIFO_STATUS 0x11111310, CMD_DMA_CTRL 0x14000000, CMD_CFG0 0x100008, CMD_CFG1 0x13c2c, DMA_BASE 0x99c54000 (the firmware's DCS buffer), DMA_LEN 8,
+  CMD_MDP_STREAM0_CTRL 0x4390039 (dtype 0x39), STREAM0_TOTAL 0x9600168 (2400 lines; width 0x168 = 360 = 1080/3: DSC on),
+  COMPRESSION_MODE_CTRL 0x3901 (DSC enabled), TRIG_CTRL 0x4 (DMA trigger = software; BLOCK_DMA_WITHIN_FRAME bit 12 NOT set: the first hypothesis for the
+  stalled DCS write), TRIG_DMA 0x1, LANE_STATUS 0x1f00, DLN0_PHY_ERR 0x88888, ACK_ERR_STATUS 0, TIMEOUT_STATUS 0, ERR_INT_MASK0 0x7ffffbff,
+  INTR_CTRL 0x500, CLK_CTRL 0x23f, CLK_STATUS 0x8037c3, TEST_PATTERN_GEN_CTRL 0, CMD_MODE_MDP_CTRL2 0x10006.
+- MDP_TOP (0xae01000): DISP_INTF_SEL 0, SSPP_SPARE 0, SPLIT_DISPLAY_EN 0. Not reached: CTL/LM/pipes, so the framebuffer's pipe, stride and format are still unknown.
+- At the end the phone was reset by the loader ("OPENDUET: RESET ASKED"); the last photo shows a magenta band at the top of the panel at that moment.
+- The 2.2 s per read also meant the ring/Linux read-back was not tried (no Linux session yet).
