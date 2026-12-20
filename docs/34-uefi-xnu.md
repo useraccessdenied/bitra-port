@@ -478,3 +478,8 @@ fd6_clear_surface) filled the panel's own frame, physical 0x9c000000 (1080x2400,
 "THE 3D CORE FILLS THE PANEL'S BUFFER: the three bands read back". The console was off for the draw and 10 s after, came back, the kernel went on to launchd.
 New for this run: A650 RB_CCU_CNTL 0x18000000 and RB_DBG_ECO_CNTL 0x04100000 are written before the blit (Mesa's values; Linux a6xx_gpu.c does not write them). Not yet seen:
 whether the three bands were visible on the panel for the 10 s (the log cannot say); the owner watches for that.
+
+## GPU: the kept core and its first user process (2026-12-20, bitra-gpuk2.img and bitra-gpuu4.img, logs read from the RAM rings with tools/hakios-run.py)
+
+**K1+K2 (adreno=22 adreno_keep=1 adreno_selftest=1000):** step 22 as before, then the core is kept and the service HakiosGPU starts; the kernel itself submitted 1000 command buffers (CP_MEM_WRITE + fence each, ring wrapped 2 times) and every fence completed with the value matching: "selftest: 1000 submissions, ring wrapped 2 times, 0 failures: THE KEPT GPU TAKES COMMANDS FROM THE KERNEL". The kernel went on to launchd.
+**U4 (adreno=22 adreno_keep=1, root image gpu-submit.apfs):** PID 1 (tools/qemu-init, static, speaks IOKit MIG itself) ran /bin/gpu_submit_test: it opened HakiosGPU, GET_PARAM (chip id 0x0000000206050002, gmem 1179648 bytes), allocated a GEM buffer (write-combined mapping), submitted PM4 through GEM_SUBMIT, waited on the fence and read 0x600dc0de back; then 100 counter submits: "gpu_submit_test: first submit fence 1 done; word=0x600dc0de" and "gpu_submit_test: 100 submits, 0 mismatches". **The first user-space process to drive the A650 on this phone.** Not yet: user-space drawing (a fill/triangle), interrupts, SMMU fault reads, hang recovery, Mesa.
