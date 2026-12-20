@@ -285,3 +285,145 @@ only the I2C pins, and GPIO 38 (reset) only if the chip does not answer, every r
 - **cpufreq result (BC, 2026-11-26):** raw EPSS writes (0x18591000) and the RPMh BCM DDR vote (16383 on MC0/SH0) are allowed and do not reset the phone. Groups: cores 0-3 (A55) row 13 -> 16 = 1804 MHz, cores 4-6 row 0 -> 17 = 2419 MHz, core 7 row 0 -> 20 = 3187 MHz. A loop on core 0 ran 379 -> 451 (+19%). UI still 10-20 fps while scrolling (driver cost 2-6 ms/frame, so the time is in the CPU-side software rendering by SpringBoard/backboardd, no GPU); touch 3346 reports, 0 bad. No thermal guard yet.
 - **2026-11-27: the `darwin` partition (sda12) was removed** at the owner's request (its 64 GiB went to `userdata`, docs/38). HakiOS/iOS boots need it recreated and the iOS volume rebuilt from the restore ipsw (`ref/`); the old partition table is in `android/backups/lun0-gpt-20261127/`.
 
+
+## Move to `hakios-xnu-kernel` (xnu-12377, Darwin 26/27) with OpenDuet (2026-12-19, built on the host, nothing run on the phone)
+The owner moved the project from the garnet fork (iOS 16.5 / xnu-8796) to `oosexgang/hakios-xnu-kernel` (branch `common`, kept in `hakios/main/`, our work on its local branch `bitra`, not pushed). Mu-Silicium is no longer needed: ABL starts **OpenDuet**
+(OpenCore's freestanding UEFI shim, `boot/opencore/Platform/OpenDuet`) from `fastboot boot`, which starts the loader and the kernel. OpenDuet has **no UFS driver and no Block I/O**, so the kernel's own UFS driver (`ufs_native=1`) is the only storage path.
+- **Garnet fixes found not present upstream** (docs/34 above): the SMMU bypass bank for the UFS streams, the device wake (START STOP UNIT of 0xD0, ACTIVE), the data buffers in loader memory below 4 GB, the stale UEFI list, the gzip payload. All ported (`hakios/main` commits on branch `bitra`; exported to `uefi/hakios-main-bitra/`):
+  `drivers/board/ufshc.c` (whitelist exception, proof loop, buffers), `drivers/board/ufs.c` (synthetic unit0, GPT listing read natively), loader `src/smmu_ufs.c` (`smmu_dump=1`, `smmu_bypass=1`; writes only with bypass, and only if no group already matches the UFS streams),
+  `src/ufs_service.c` (unit0 from the loader's own table when there is no Block I/O: 61,777,920 blocks of 4096), `src/inflate.c` (gzip payload, CRC checked), `src/watchdog.c` (APSS watchdog 0x17c10000 read, petted, disabled; SM8250 has no Haven watchdog).
+- **Board package** `arch/arm64/boot/dts/bitra/` (`board.dts`, `soc.dtsi`) from the phone's live tree (`android/roms/mainline/stock/stock.fdt`) with `tools/boards.py new`, then fixed by hand: TLMM 0xf100000 (the tool had picked the LPASS pin block), display clocks from `gcc-sm8150.c`/`dispcc-sm8250.c` (`gcc_disp_ahb` halt 0xb00c, MDSS GDSC 0x3000, AHB 0x2080), DPU INTF_1 0xae6b800, EPSS cpufreq (as mainline), Adreno 650 block. `device/realme/bitra/` is the OpenCore manifest. `boards.py check` passes.
+- **What this kernel is** : Darwin 26/27. The iOS 16.5 stack (the Apple IPSW in `ref/`) does not run on it; the first image uses `tools/qemu-root.sh` (a root of nothing of Apple's, `tools/qemu-init` as launchd).
+- **Open before a boot**: whether ABL delivers the whole decompressed image on this SoC (the payload is 23.7 MB; the image carries it gzip-compressed, 6.9 MB, and the loader inflates it); whether ABL leaves the apps SMMU so that UFS DMA works or needs the bypass bank; raw TLMM writes under OpenDuet (they reset the phone under Mu).
+- Build recipe: `hakios/work/theos` (the old theos symlinks pointed at the moved `hakios-src`), AOSP clang `clang-r563880c` first in PATH, `kernel/build.sh -j16`; loader `arch/arm64/boot/build.sh`; image `tools/opencore.sh build --device bitra ... --defconfig bitra_first`, then `uefi/hakios-bitra/mkbitra_gz.py`.
+- **First boot result (2026-12-19, image `bitra-first-gz3.img`, sha256 6e398fa6629b533358a5b0cf0e7ee3eb2c2044b3e0734a41e8f68a428652cc4e):** OpenDuet stripes white/blue/green/yellow, the loader inflated the gzip payload (CRC ok) and started xnu-12377 (1 core, 7935 MB, 1080x2400 framebuffer console), which ran the test launchd. **The kernel's own UFS driver works under OpenDuet:** it took the controller from OpenDuet's list (0xFFFF0000) to its own at 0xF73D0000 (loader area, below 4 GB), the device answered TEST UNIT READY "not ready" (2/04/02) until the START STOP UNIT wake of unit 0xD0, then the GPT of LUN 0 was read natively (11 entries: ssd, persist, misc, keystore, frp, cache, metadata, vm-system, rawdump, super, userdata). ABL already maps both UFS streams (SMMU groups 2/3), so the bypass bank is not needed (not written); APSS watchdog was already disabled by ABL. Two packer/loader bugs found: OpenDuet needs an XNUP container (gzip is an entry `gz`, not the whole payload); the loader's own image may sit above 4 GB, so the buffer area is now allocated below 4 GB from the firmware. Not yet tested: touch, GPU, display beyond the framebuffer, TLMM writes.
+
+### 2026-12-19: SM8250's TLMM is three tiles (touch pins were read at the wrong place)
+
+SM8250's pin controller has three register tiles (Linux sm8250.dtsi pinctrl@f100000: west 0x0f100000, south 0x0f500000,
+north 0x0f900000); GPIO n is 0x1000 n into ITS tile (pinctrl-sm8250.c PINGROUP(n, TILE)). Pins 36-39 are SOUTH.
+HakiOS used the west base for every pin, so the touch pins were read/written in empty slots. The fix is a per-pin tile map
+in soc.dtsi pins { size, tile-map } (generated by hakios tools/tlmm_tiles.py from pinctrl-sm8250.c).
+
+Image bitra-touch_a (touchscreen=-1, read only) on the phone: gpio36..39 read cfg 0x1 at the south addresses
+0xf524000..0xf527000 (GPIO function 0, pull-down, 2 mA, input) and cfg 0 at the old west addresses; gpio133 (a west pin,
+control) reads cfg 0x1 at its address either way. So ABL leaves the touch pins as plain GPIO inputs (not muxed to QUP13),
+and the earlier "all zero" reads and probably the old "raw TLMM writes reset the phone" finding (gpio0/36/50 are all south
+pins) were the wrong-tile bug. Not proven for the writes until bitra-touch_b (one same-value write to gpio38) is run.
+
+Images bitra-touch_b and bitra-touch_c (2026-12-19, phone survived both): touch_b wrote gpio38's own CFG (0x1) back at 0xf526000, no reset.
+touch_c (touchscreen=1 touch_pins=1 synaptics_steps=3): RPMh found ldoc1 (0x42f00, 1800 mV) and ldoc11 (0x41500, 3000 mV) and switched them on
+(first RPMh request under OpenDuet works); gpio38 IO <= 0x2 and CFG <= 0x200 (output, no pull) worked; 300 ms later INT (gpio39) still read 0
+(unchanged: no information, INT is behind a pull-down); reset driven low again and CFG restored to 0x1; run ended normally. So raw TLMM writes
+(IO and CFG, changed value) are fine at the per-tile address; the old "reset on every raw TLMM write" was the wrong-tile bug.
+Next: step 4+ (gpio36/37 to function 1, QUP13 clocks, I2C transfers to address 0x4b).
+
+### 2026-12-19: GPU (Adreno 650) steps 1-5 on the phone (images bitra-gpu, bitra-gpu5)
+adreno=3 (reads only): GCC gpu_cfg_ahb on, GPU memnoc/snoc clocks off; cmd-db has gfx.lvl 0x30050, cx.lvl 0x30000, mx.lvl 0x30010;
+qfprom speed bin 0x78419b = 0x51 (speed bin 2, gaming bin 0); CX and GX GDSCR 0x222001 (collapsed); gpucc readable.
+adreno=5: step 4 cleared the CX GDSC collapse bit (cx_gdscr 0x222001 -> 0xf8222000, on); step 5 voted the GPU clocks, set the GMU clock to
+200 MHz and turned on GMU/CX/SMMU clocks; the frequency counter measured cxo 19.2 MHz, cx_gmu 199.999 MHz, cxo_aon 19.2 MHz, gx_gmu 0 Hz,
+AHB 41.6 MHz. No reset. Next: adreno=10 (steps 6-9 read, step 10 writes two words into GMU memory).
+
+adreno=10 (image bitra-gpu10, 2026-12-19): step 6 GMU alive (held in reset, always-on counter counts at 19.198 MHz), step 7 RSCC idle, step 8/9 GPU SMMU
+IDR0 0x4c017e06 / IDR1 0x20000005 (6 SMRs, 5 contexts); S2CR/CB0 values read as noise (the hypervisor answers for this SMMU), step 10 wrote two words
+into GMU DTCM (0x3d71000/4), read them back, restored them: the GMU's memory takes what is written. No reset.
+GPU firmware for steps 12+: hakios/work/fw-bitra/ = a650_gmu.bin + a650_sqe.fw (linux-firmware, SQE version 0x112 >= 0x095) and a650_zap.mdt + a650_zap.b02
+(this phone's stock vendor firmware); packed as /fw-bitra/ into hakios/work/bitra-images/qemu-root-fw.apfs (tools/qemu-root.sh + mkapfs.py -z --plain fw-bitra),
+read back by tools/apfs/apfs.py with identical sha256. Not in any repo.
+
+### GPU steps 11-12 (2026-12-19, adreno=11, adreno=12)
+- adreno=11 (bitra-gpu11): the TZ SCM calls work under OpenDuet. "Is this call available" (0xc2000601, 0x2000201 / 0x2000205) answers 0x1 for PAS init_image and
+  auth_and_reset. The "supported" query (0x..207) returns 0 for audio, video and the GPU zap shader and -3145792 for the modem (started by this phone's stack): tells nothing.
+- adreno=12, first run (bitra-gpu12): no page of XNU memory below 4 GB is free (vm_page_find_contiguous finds 0 pages even after a zone GC). Nothing went to TZ.
+- Fix: the UEFI loader (ufs_block.c hc_init) allocates a spare 32 KB below 4 GB in the same AllocateMaxAddress call as its UFS buffer area, 16 KB aligned, and
+  publishes spare_pa/spare_size at the END of loader_block.native (offsets 40/48; sizeof unchanged, 11008). Kernel: hakios_loader_spare() (ufs.c); needs ufs=2 and
+  ufs_native=N on the command line (the loader offers it only then).
+- bitra-gpu12b: kernel panic (synchronous exception) in _bzero from zap_header: ml_io_map_unmappable(.., VM_WIMG_WCOMB) of memory OUTSIDE the kernel's DRAM window is
+  mapped as Device memory by the pmap (wimg_to_pte; hakios_normal_nc_lo/hi are never set), and bzero's DC ZVA faults on Device memory. Fix: aligned 32-bit stores.
+- bitra-gpu12c: **TrustZone accepts the zap shader's signature from this kernel**: PAS init_image (SMC 0x42000201, pas id 0xd, header at 0xf7be4000, 6860-byte
+  a650_zap.mdt) returns 0, answer 0, in 2.2 s (a preemptible call); the 20 s watch passed; PAS shutdown (0x42000206) returned 0. No reset, no fault.
+- Next (steps 13-16, not yet changed): release the GMU after loading its firmware. Review items before that: no reads of an enabled SMMU context bank (the apps SMMU hung
+  the bus), sCR0.CLIENTPD and SMR matching for the GPU stream, RSCC/PDC programmed before the GMU leaves reset, A650 GMU_AHB_FENCE_RANGE_0 = 0x802800a0, an explicit
+  HFI block and barrier, sysreset asserted at once on a failure, CB2 may be TZ-owned.
+
+### GPU step 13 (2026-12-19, bitra-gpu13, adreno=13)
+- Step 13 built the GMU's memory space and tore it down again; the phone ran the whole 150 s, no hang, reset or panic.
+- a650_gmu.bin (41548 B) block table placed: 0x4000/0x8000, 0x144000/0x13000, 0x157000/0x9000, 0x60000000/0x1000 (type 7), plus 0x60002000 and 0x60006000 (log, HFI).
+- GPU SMMU (0x3da0000): context bank 1 written with the SCTLR.M=1 enable (SCTLR 0x1027) after reading TTBR0 (0x9dc000 / 0x10001), TCR (0x803519), TCR2 (0x38071,
+  written 0x38011: hardware bits differ, accepted) and FSR (0x400) back while the bank was still off. After the enable only global registers were read:
+  S2CR(1) = 0x1, SMR(1) = 0x84000005 (valid, mask 0x400, stream 5), CBAR(1) = 0x1f300, CBA2R(1) = 0x1, sGFSR = 0. The hypervisor returns what is written.
+- Teardown wrote SMR(1) = 0, S2CR(1) = 0x20000 (fault), CB1 SCTLR = 0, then CX off. The context bank's fault check is off by default (adreno_cb_reads=1 turns it on).
+- Review findings still open before step 15 (not run): RSCC wake failure must abort (goto fail), poll RPMh TCS0-3 and drain the GMU's bus transactions (GBIF halt, CX side only)
+  before the SMMU is torn down, PTE_UNPRIVILEGED on the GMU's log/HFI pages (Linux does), write the sysreset before logging it.
+
+### GPU step 14 (2026-12-19, bitra-gpu14, adreno=14)
+- Step 14 loaded a650_gmu.bin into the GMU with the CM3 held in reset (sysreset = 1); ran the whole 150 s, no hang, reset or panic. About 2.3 s for the copy.
+- Written: 0x55d0 bytes at GMU 0x4000 and 0x398 at 0x157000 (into our memory, mapped by step 13); 0xc0 at 0, 0x140 at 0x200, 0x370c at 0x400, 0xec0 at 0x10004000,
+  0x18 at 0x10007fdc through the GMU's registers (ITCM/DTCM). Versions read back from the GMU: core 0x20010008, power 0x20010008, HFI 0x20000001 (the file's own).
+- Next: step 15 releases the CM3. Fixes first (review findings, see step 13 above).
+
+### GPU step 15 (2026-12-19, bitra-gpu15, adreno=15): THE GMU'S FIRMWARE RUNS
+- First time the GMU's CM3 ran under HakiOS. 150 s run, no hang, reset or panic.
+- PDC (0xb290000, first ever access): gpu_enable read 0x100, wrote 0x80000001, read back 0x80000001; gpu_seq_start_addr 0. RSCC program written and read back
+  (seq_mem_0 0xaaaae5a0.., drv_config 0x4000000a, rsc_status0 0x1000000), 4 TCS slots idle, no wake failure.
+- GMU registers set as Linux a6xx_gmu_fw_start: FAL/FALNEXT 1, GENERAL_7 1, BOOT_CONFIG 2, QTBL 0x60006000/1, AHB_FENCE_RANGE_0 0x802800a0 (A650), CM3_CFG 0x4052,
+  SFR 0x6050200, CP_MSG 0x60002003, SYS_BUS/ICACHE/DCACHE 1, INTER_FRAME 0x9c40400, RPMH_CTRL 0xf11; CM3_SYSRESET <- 0.
+- **cm3_fw_init_result = 0x100** (started; core version 0x20010008 uses mask 0x1ff == 0x100), gmu2host_intr_info 0, ao_host_interrupt_status 0, hfi_ctrl_status 1.
+  The SMMU fault check is off (adreno_cb_reads=0), so a GMU DMA fault is not visible.
+- Stop: CM3_SYSRESET 1, GBIF halt drained (halt_ack 0x3), gx_gdscr 0x222001 (GX off), TZ gave the zap shader up (0), RPMh channel NOT asked to sleep (the firmware ran,
+  as a6xx_rpmh_stop), SMMU SMR/S2CR/SCTLR undone, CX off. launchd started.
+- Open for step 16+: HFI queue headers leave rx/tx watermark and rx_request at 0 (Linux 1/1/1, a6xx_hfi.c:1051); AHB_FENCE_STATUS_CLR/AO_AHB_FENCE_CTRL writes before
+  the reset (a6xx_gmu_force_off) are not done; read CB1 FSR/FAR after SCTLR=0 for a fault trace.
+
+### GPU step 16 (2026-12-19, bitra-gpu16, adreno=16): the GMU's HFI queues are up
+- Step 16 wrote HFI_CTRL_INIT = 1; HFI_CTRL_STATUS bit 0 was already up on the first read; hfi_version_info 0x20000001. No HFI message was sent
+  (the stop's PREPARE_SLUMBER is now only sent if a message went out: found by two reviews, fixed before this run). 150 s, no hang, reset or panic.
+- Table/queue headers as Linux a6xx_hfi_queue_init (watermarks 1/1, rx_request 1); vendor-layout differences kept: table size in dwords (210), queue starts at
+  0x350 + 0x1000*n, debug queue priority 40.
+- Stop: AHB_FENCE_STATUS_CLR 7, AO_AHB_FENCE_CTRL 0, CM3 reset, GBIF drain (halt_ack 0x3), GX off (gx_gdscr 0x222001), zap shader given up, RSC not asked to sleep,
+  SMMU undone, then CB1 read while disabled: FSR 0x400 (= the idle value read before the bank was enabled in step 13: no fault), FAR 0x1797f6b5dffef / FSYNR0 0x10c2c
+  (only meaningful with a fault), CX off.
+- Next: step 17 sends the first HFI messages (perf/bw tables, HFI_START, CORE_FW_START) and asks the GMU to power the 3D core: needs a review of 17-20 (and a test that
+  the slumber IS sent once a message went out). GX power on is the first time the GPU core itself is powered.
+
+### GPU step 17 (2026-12-20, bitra-gpu17, adreno=17): the GMU powers the 3D core; its first registers read
+- Votes: 3D core 0x400202/0x800203/0x900304 (default level index 1, 305 MHz), GMU 0x400202. RPMh bus resources as Linux (MC0 0x50000, SH0 0x50004, ACV 0x5007c, SN11 0x500a4).
+- Messages, all accepted by the GMU: table of speeds (4, 59 words), bus votes (3, 160 words), "start the core firmware" (14), speed wanted (30), then the request to power the core, then "start" (10).
+- Grant: sptprac_pwr_clk_status 0xc0 -> 0, gpucc gx_gdscr 0x222001 -> 0xf8222800 (bit 31 = on), gx_cfg_gdscr 0x70400, rpmh_power_state 0. The two-word gate (sptprac and gdscr) passed.
+- Measured 3D core clock 305000228 Hz (305 MHz asked). The line also printed "GMU 0 Hz" (what that probe measures is not understood: harmless, open).
+- Core registers (the first time): rbbm_status 0x1, rbbm_int_0_status 0, rbbm_clock_cntl 0, cp_rb_base 0. No hang: "THE 3D CORE HAS POWER AND ANSWERS".
+- Stop: the "slumber" message was accepted; sptprac back to 0xc0 and gx_gdscr 0x222001 (GX off) BEFORE the stop's gx_off, so no GX IO clamp was written (by design: only when we switch GX off ourselves). The clamp write is therefore still unverified on the phone. Then fence clear, CM3 reset, GBIF drain (halt_ack 0x3), zap shader given up, SMMU undone, CX off, and the system went on to launchd ("OPENDUET: RESET ASKED").
+- CB1 read after the teardown: fsr 0x400 as in step 16 (far/fsynr0 differ per run and mean nothing without a fault).
+
+### GPU step 18 (2026-12-20, bitra-gpu18, adreno=18): refused by the hypervisor, undone cleanly
+- Step 17 ran again as before (core powered, registers read).
+- Stream-table check: IDR0 0x4c017e06 / IDR1 0x20000005 (6 SMRs, 5 contexts), sCR0 0x230406 (USFCFG = 1: an unmatched stream faults), only ONE valid entry: entry 1 = 0x84000005 / S2CR 0x1 (the GMU's own space from step 13). Entries 0 and 2 invalid, so the ownership check passed and the writes began.
+- Memory: a650_sqe.fw 31964 bytes, three ranges seen by the core (0x1000000 ring, 0x1100000 microcode, 0x1200000 scratch). Context 0: cb0 actlr read 0x3; CBAR/CBA2R/TCR 0x803519/TCR2 0x38071/MAIR/TTBR0 (0x1_00aa5000) read back as written; FSR 0x400 (idle value).
+- The failure: SCTLR(0)=0x1127, S2CR(0)=0 written, SMR(0)=0x84000000 written, SMR(0) READ BACK 0 -> "the SMMU did not take what was written: stream 0 is not going through context 0". The hypervisor ignored the write (SMR(1) = 0x84000005 was accepted in step 13).
+- The unconditional undo ran (SMR 0, S2CR fault, SCTLR 0), "step 18: FAILED; the steps after it are not attempted", the stop was clean (slumber accepted, GX off, drain 0x3), launchd started. Nothing was loaded into the core.
+- Hypothesis (not proven): the hypervisor accepts only SMRs it recognises: Linux programs ONE entry for the GPU, id 0 / mask 0x401 (iommus <&adreno_smmu 0 0x401>, value 0x84010000), not our two entries with mask 0x400. Or entry 0 is reserved. Next run: the Linux value, a boot-arg to choose the entry, and a read-only dump of all six entries when a write is refused.
+
+### GPU step 18, second run (2026-12-20, bitra-gpu18b, adreno=18): the core's SMMU context and memory are set up
+- Image 8c9e46e+: ONE stream entry as Linux (iommus <&adreno_smmu 0 0x401>): SMR(0) = 0x84010000 (id 0, mask 0x401), S2CR(0) = 0 (context 0), no second entry. The hypervisor TOOK it: SMR read back 0x84010000, S2CR 0, CBAR 0x1f300, CBA2R 0x1, sGFSR 0 (no global fault). (The two-entry form with mask 0x400 was ignored in the first run; most likely the hypervisor accepts only the Linux form: not proven which part it objects to.)
+- Context 0: SCTLR written 0x1127; TTBR0 high 0x1 / low (page-table root, changes per boot), TCR 0x803519, TCR2 0x38071, FSR 0x400 (idle). cb0 actlr read 0x3 (not written).
+- Memory the core sees: ring 0x1000000..0x1007fff, microcode 0x1100000..0x1107fff (a650_sqe.fw, 31964 bytes), scratch page 0x1200000..0x1200fff. Nothing is loaded into the core and the core is not started, so no translation has happened yet: only the programming is verified.
+- The step-17 gate (sptprac and gx_gdscr) passed again before the final rbbm_status read (0x1).
+- Stop: slumber accepted, GX off, drain 0x3, zap shader given up, SMR(1) (GMU) and SMR(0) (core) written 0, S2CR fault (0x20000), SCTLR 0; launchd started; no hang.
+- Next: step 19 (the zap shader loaded: TrustZone authenticates it and takes memory) is the first step that changes the secure world's state beyond step 12's header check: review before running.
+
+### GPU step 19 (2026-12-20, bitra-gpu19, adreno=19): TrustZone authenticates and starts the zap shader
+- Files: a650_zap.b02 1676 bytes, a650_zap.mdt 6860 bytes (3 phdrs; one PT_LOAD at 0x5000, 1676 bytes; Linux's size 0x1000, offset 0). GX gate (sptprac 0, gx_gdscr 0xf8222800) passed before the first SMC.
+- SMCs, all return 0 / answer 0: give-up (0x42000206, pas 0xd), init_image (0x42000201, header in the loader's spare page 0xf7be4000), mem_setup (0x42000202, 0x8e21a000, 0x1000), then 1676 bytes written at 0x8e21a000 (region begins 10 d0 6d 01), the region unmapped (page-aligned) BEFORE auth, auth_and_reset (0x42000205): "TRUSTZONE HAS AUTHENTICATED AND STARTED THE ZAP SHADER" (about 6 ms).
+- Stop: slumber accepted, drain 0x3, PAS shutdown (0x42000206) returned 0 after the authenticated zap ("the zap shader: TrustZone has given it up"), SMMU undone, system went on to launchd; no hang. adreno_zap_keep=1 was not needed.
+
+### GPU step 20 (2026-12-20, bitra-gpu20, adreno=20): the 3D core's command processor runs and takes its first command
+- Entry gate (sptprac 0, gx_gdscr 0xf8222800) passed; the core's registers written as Linux a6xx_hw_init (protect table, APRIV 0x6e, UCHE/ROQ/... as step 20's list); SQE base 0x1100000, RB base 0x1000000, RB_CNTL 0x800020c (read back as written); then CP_SQE_CNTL = 1: after 20 ms rbbm_status 0x1, rbbm_int_0_status 0, cp_hw_fault 0, cp_interrupt_status 0, cp_protect_status 0, cp_rb_rptr 0, SMMU sGFSR 0 (no SMMU fault).
+- First command CP_ME_INIT (8 dwords, ring up to word 9): "the 3D core has done it (ring read up to 9, status 0x1)", cp_hw_fault 0: "THE 3D CORE TAKES COMMANDS". The core fetched the microcode and the ring through context 0 / the single stream entry: this is the first real translation through them.
+- Stop (core running): core read only after the GX gate; cp_rb_rptr 9 of 9; GMU ao_gpu_cx_busy 0x30000000 (sees it busy); GBIF halt (clients/arbiter halted, GBIF_HALT written 0: halt_ack 0x3, rbbm_gbif_halt_ack 0, read back GBIF_HALT 0, RBBM_GBIF_HALT 0); the GMU accepted slumber, GX off (0x222801), CM3 reset, PAS shutdown returned 0, SMMU undone; launchd started; no hang, no fault.
+
+### GPU step 21 (2026-12-20, bitra-gpu21, adreno=21): the 3D core leaves secure mode and writes a word into our memory
+- Entry gate passed (sptprac 0, gx_gdscr 0xf8222800); CP_SET_SECURE_MODE(0) (the zap shader answers it): ring up to word 11, cp_hw_fault 0, status 0x1; then CP_MEM_WRITE (0x1200000, 0x600dc0de) + the two wait packets: ring up to word 17, cp_hw_fault 0.
+- "the page reads 0x600dc0de: THE 3D CORE WRITES OUR MEMORY ON COMMAND": the first write by the GPU, through SMMU context 0 into the scratch page (RW, unprivileged, uncached), seen by the CPU after a cache invalidate.
+- Stop: cp_rb_rptr 17 of 17, GMU sees the core busy 0x30000000 (as in step 20), GBIF halted and let go (GBIF_HALT 0), slumber accepted, GX off, PAS shutdown 0, SMMU undone; launchd started; no hang, no fault (sGFSR 0).
+- GPU core bring-up through steps 1-21 is done on the phone: GMU, power, SMMU, zap shader, command processor, a write to memory. Step 22 (a frame filled by the GPU on the panel) needs the display (MDP) which is still blocked (docs/27).
