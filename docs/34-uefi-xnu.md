@@ -468,3 +468,13 @@ Read from one photo of the DISPLAY SUMMARY block (display_probe=2, full run, no 
   solid fill of whole rows does not need to: four rows are 17280 bytes = 270 x 64, so the frame can be filled as 600 rows of 4320 pixels with pitch 17280.
   Anything that needs the true 1080-pixel rows (a picture) needs a buffer of the GPU's own and a re-point of the pipe (SRC0_ADDR/YSTRIDE0 + CTL flush).
 - Probe bug seen: the summary says "INTF_1 frame rate not measured" although the run measures it (the summary state is reset after the measurement).
+
+## GPU step 22 (2026-12-20, bitra-gpu22.img, first automated run: tools/hakios-run.py, log read from the RAM rings over `ssh bitra`)
+
+adreno=22 (steps 1-22, adreno_fb_hold=10 adreno_pause=300 loader_return_after=240): steps 1-21 as before, then step 22: the 3D core's 2D engine (CP_BLIT op 3 solid fill, registers as Mesa's
+fd6_clear_surface) filled the panel's own frame, physical 0x9c000000 (1080x2400, stride 4320, the memory vig0 scans out), through the GPU's table at core VA 0x18000000 as an image of
+4320 x 600 pixels with pitch 17280 (4 panel rows = one image row: 4320 is not a multiple of 64, 17280 = 270 x 64). Three bands of 800 panel rows: red, green, blue as words 0xffff0000,
+0xff00ff00, 0xff0000ff (memory B,G,R,A). The CPU read 12 samples back through the console's mapping (4 per band, both sides of each boundary): **all 12 equal to the expected word**:
+"THE 3D CORE FILLS THE PANEL'S BUFFER: the three bands read back". The console was off for the draw and 10 s after, came back, the kernel went on to launchd.
+New for this run: A650 RB_CCU_CNTL 0x18000000 and RB_DBG_ECO_CNTL 0x04100000 are written before the blit (Mesa's values; Linux a6xx_gpu.c does not write them). Not yet seen:
+whether the three bands were visible on the panel for the 10 s (the log cannot say); the owner watches for that.
