@@ -22,6 +22,7 @@ from pathlib import Path
 
 FLOOR = 64 << 20          # the vendor image lives below this in `super`
 CHUNK = 4 << 20
+SEGMENT = 256 << 20   # one ssh/dd per segment: a stalled link costs one segment, not the whole image
 
 
 def say(text):
@@ -108,30 +109,27 @@ def main():
         say('dry run (no --go): nothing was written')
         return 0
 
-    say('writing...')
-    dd = subprocess.Popen(['ssh', '-o', 'BatchMode=yes', host, 'sudo -n dd of=%s bs=1M seek=%d iflag=fullblock oflag=direct conv=fsync,notrunc status=none'
-                           % (dev, offset >> 20)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-    sent, started, shown = 0, time.time(), 0
+    say('writing (segments of %d MiB, each retried; a stalled link costs one segment)...' % (SEGMENT >> 20))
+    started, done = time.time(), 0
     with open(image, 'rb') as f:
-        while True:
-            block = f.read(CHUNK)
-            if not block:
-                break
-            try:
-                dd.stdin.write(block)
-            except BrokenPipeError:
-                break
-            sent += len(block)
-            if sent - shown >= (256 << 20):
-                shown = sent
-                say('  %d MiB of %d MiB (%.1f MiB/s)' % (sent >> 20, size >> 20, sent / (1 << 20) / max(time.time() - started, 1e-3)))
-    try:
-        dd.stdin.close()
-    except BrokenPipeError:
-        pass
-    err = dd.stderr.read().decode(errors='replace').strip()
-    if dd.wait() != 0 or sent != size:
-        raise SystemExit('FAILED: the write stopped after %d of %d bytes: %s' % (sent, size, err))
+        while done < size:
+            length = min(SEGMENT, size - done)
+            f.seek(done)
+            block = f.read(length)
+            for attempt in range(1, 9):
+                dd = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=10',
+                                     '-o', 'ServerAliveCountMax=6', host,
+                                     'sudo -n dd of=%s bs=1M seek=%d iflag=fullblock oflag=direct conv=fsync,notrunc status=none'
+                                     % (dev, (offset + done) >> 20)], input=block, capture_output=True)
+                if dd.returncode == 0:
+                    break
+                say('  segment at %d MiB failed (try %d): %s' % (done >> 20, attempt, dd.stderr.decode(errors='replace').strip()[:120]))
+                time.sleep(15 * attempt)
+            else:
+                raise SystemExit('FAILED: segment at %d MiB would not write after 8 tries' % (done >> 20))
+            done += length
+            say('  %d MiB of %d MiB (%.1f MiB/s)' % (done >> 20, size >> 20, done / (1 << 20) / max(time.time() - started, 1e-3)))
+    sent = done
     say('wrote %d bytes in %.0f s; syncing' % (sent, time.time() - started))
     phone_text(host, 'sync; sudo -n blockdev --flushbufs %s' % dev)
 
