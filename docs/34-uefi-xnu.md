@@ -591,3 +591,12 @@ gl_scene 12 540 1200 1 (3202 triangles/frame, depth, Blinn-Phong x2, mipmapped c
 - **D28** (`f878a80f...`, gamut=p3): booted; no new unsupported/substituted format lines. Owner's photos (upside down): most icons render, liquid glass is good; Settings shows a pale box with no gear, Health/Mail/Books/Podcasts/Games a plain pale box or blob where the glyph/art should be, the Weather and Calendar widgets are blank pale boxes, Photos petals overlap oddly, Weather/Find My are washed out, Contacts' left colour strip is smeared. gamut=p3 made no obvious difference to the owner. Owner's suspicion: a userland-image artefact (not the driver).
 - **D29** (`41028d7c...`, metal_px + metal_pxgrid, new in the plug-in: a 40x20 character picture of each sampled colour surface). The layers iconservicesagent draws (RGBA16Float 'RGhA' 124x124, 142x117, 102x102, 154x154) DO hold the glyph shapes (diagonal silhouette, filled blob, a saturated disc with red < 0): the shapes exist in the layer surfaces; the pale box is made later (compositing of the layers) or by something other than these passes. WidgetRenderer_Default's 480x480 surfaces were above the grid's size limit (400). Not yet known: the pass that makes the box.
 - Next candidates: grids for the big surfaces (480x480 widgets, backboardd's frame) at a finer resolution; log per draw (pipeline name, blend state, texture formats, mask/swizzle) in iconservicesagent/backboardd for the pass that combines the layers; check texture swizzle/alpha handling of RGBA16Float layers sampled by the combining shader.
+
+## D30 (2026-12-23): `metal_paths=0` and trace
+
+Image bitra-d30.img (sha256 a7ba495f5fe50396d66c5b1a23d953ec1b1bc1de62deed4a81602ed04e546d7b): D26 base + `metal_paths=0` + `metal_trace=1`, 200 s. Booted, no panic, Linux back after 325 s.
+- Owner: the pale icons (Settings, Health, Mail, widgets) are unchanged with the CPU path map off, so `ca_paths` is not the cause.
+- The log held no `probe:` lines, so the new R32Float additive-blend probe (commit 3fe1496) did not report; cause not yet found. The trace cap (800) did not hold (about 2000 trace lines).
+- path_exterior/interior/edges/blit draws do reach the engine (trace).
+- Upstream (oosexgang/hakios-xnu-kernel, branch `common`) merged: two tool-only commits (0ebfd9b). Upstream docs: iOS 27 GPU draw "not working" in the README; measured 60-82 fps; 16.5 reached 100-118; their ceiling is the CPU copy to the panel, fix is scanout with no copy.
+- Open: probe output, `cpus=4`, scanout without copy, a 1080-wide device identity (untested).
