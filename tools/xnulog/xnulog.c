@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * xnulog: read back the log the HakiOS (XNU) kernel leaves in RAM before a reset.
- * insmod xnulog.ko [pa=0xf0000000] [size=0x100000]; `cat /proc/xnulog > log.bin` reads, `echo > /proc/xnulog` clears.
+ * insmod xnulog.ko [pa=0xf4100000] [size=0x100000]; `cat /proc/xnulog > log.bin` reads, `echo > /proc/xnulog` clears.
+ * The defaults are the kernel's ring ("XNUPMLOG"); the loader's ("XNULDLOG") is at pa=0xf4000000 (rmmod xnulog between the two).
+ * Both are in the 2 MiB the loader reserves at 0xf4000000 (arch/arm64/boot/src/ramlog.c of the hakios loader).
  * Maps the range with memremap(); read only. Debug tool for bitra-mainline docs/34.
  */
 #include <linux/module.h>
@@ -9,9 +11,9 @@
 #include <linux/proc_fs.h>
 #include <linux/uaccess.h>
 
-static unsigned long long pa = 0xf0000000ULL;
+static unsigned long long pa = 0xf4100000ULL;
 module_param(pa, ullong, 0444);
-static unsigned long size = 0x800000;
+static unsigned long size = 0x100000;
 module_param(size, ulong, 0444);
 static void *map;
 static struct proc_dir_entry *ent;

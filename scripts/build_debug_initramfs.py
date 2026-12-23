@@ -54,6 +54,8 @@ echo "bitra0001" > strings/0x409/serialnumber
 mkdir -p configs/c.1/strings/0x409
 echo "NCM" > configs/c.1/strings/0x409/configuration
 mkdir -p functions/ncm.usb0
+echo 02:b1:7a:00:00:01 > functions/ncm.usb0/host_addr
+echo 02:b1:7a:00:00:02 > functions/ncm.usb0/dev_addr
 ln -s $G/functions/ncm.usb0 configs/c.1/ncm.usb0
 
 # wait for a UDC (dwc3 may probe late)
@@ -68,6 +70,10 @@ log "usb net interface: '$IF'"
 if [ -n "$IF" ]; then
   ifconfig "$IF" 192.168.2.15 netmask 255.255.255.0 up
   log "ip 192.168.2.15 on $IF"
+  # DHCP server so the host's NCM interface gets 192.168.2.2 by itself (macOS/Linux DHCP clients); static host address still works
+  mkdir -p /var/lib /tmp; : > /tmp/udhcpd.leases
+  printf 'start 192.168.2.2\nend 192.168.2.2\ninterface %s\nlease_file /tmp/udhcpd.leases\nopt subnet 255.255.255.0\nopt lease 3600\nmin_lease 60\n' "$IF" > /etc/udhcpd.conf
+  udhcpd -f /etc/udhcpd.conf >/dev/null 2>&1 &
   nc -ll -p 23 -e /bin/sh &
   telnetd -p 2323 -l /bin/sh &
 fi
@@ -119,6 +125,13 @@ def main():
     entries += [("bin/busybox", X, bb, None), ("init", X, INIT.encode(), None),
                 ("etc/passwd", F, b"root::0:0:root:/:/bin/sh\n", None),
                 ("dev/console", stat.S_IFCHR | 0o600, None, (5, 1)), ("dev/null", stat.S_IFCHR | 0o666, None, (1, 3))]
+    # agent compatibility: bash wrapper (agent does `exec bash`), systemctl/reboot shims that reboot(2) with an argument via tools/rebootarg
+    rb = Path(os.environ.get("REBOOTARG", ""))
+    if rb.is_file():
+        entries += [("bin/rebootarg", X, rb.read_bytes(), None),
+                    ("bin/bash", X, b"#!/bin/busybox sh\nexec /bin/busybox sh\n", None),
+                    ("bin/reboot", X, b"#!/bin/busybox sh\nexec /bin/rebootarg \"$1\"\n", None),
+                    ("bin/systemctl", X, b"#!/bin/busybox sh\ncase \"$*\" in *bootloader*) exec /bin/rebootarg bootloader;; *recovery*) exec /bin/rebootarg recovery;; *reboot*) exec /bin/rebootarg \"\";; esac\nexit 1\n", None)]
     if a.pad_mb:
         entries.append(("pad.bin", F, os.urandom(a.pad_mb << 20), None))
     ramdisk = out / ("ramdisk-" + a.boot_name.replace(".img", "") + ".cpio.gz")
