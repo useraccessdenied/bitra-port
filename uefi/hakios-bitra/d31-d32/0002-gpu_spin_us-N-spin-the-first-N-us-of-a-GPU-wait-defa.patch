@@ -1,0 +1,67 @@
+From 74e322fdc53467419de394b748f1e782d1b71c0f Mon Sep 17 00:00:00 2001
+From: useraccessdenied <useraccessdenied@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 09:04:56 +0530
+Subject: [PATCH 2/3] gpu_spin_us=N: spin the first N us of a GPU wait (default
+ off)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ Documentation/boot-args.md |  1 +
+ drivers/iokit/BoardGPU.cpp | 24 ++++++++++++++++++++++--
+ 2 files changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/boot-args.md b/Documentation/boot-args.md
+index 695a25f..7732ff7 100644
+--- a/Documentation/boot-args.md
++++ b/Documentation/boot-args.md
+@@ -163,6 +163,7 @@ beside the code, so the file named in each heading has the full explanation.
+ | `gpu_cached` | freedreno; boot-arg gpu_cached=1 makes them ordinary memory, pushed out of the cache whenever the GPU is given something to do: see submit()). |
+ | `gpu_client_snapshot` | gpu_client_snapshot, default 1) The pixels as they are now, copied into memory of the GPU's own, rather than the program's pages themselves: iconservicesagent hands the window server an icon made around its own memory and then draws the next picture -- a label -- into that same memory, and the icons… |
+ | `gpu_fair_ms` | gpu_fair_ms=N: the GPU has one ring and no preemption, so a program that hands it frame after frame (the wallpaper's 40-55 ms ones, widgets) has the window server's frames wait behind all of them. |
++| `gpu_spin_us` | gpu_spin_us=N: the first N microseconds of a wait for the GPU ask the core every 5 us without sleeping, instead of 50 to 200 us asleep between looks (0: off, the default; 10000 at most) |
+ | `gpu_keep` | gpu_keep=0 (a test): none kept; gpu_keep=2: kept ones cleared when given again |
+ | `gpu_readback` | gpu_readback=1 (default 0) cleans and invalidates after a wait for buffers the CPU then only reads, with cacheable buffers requiring exclusion of concurrent CPU writes (writeback can overwrite GPU data in the same cache line) and shared IOSurface readback requiring a handle that submitted the write. |
+ | `gpu_spare` | — |
+diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
+index 6f88050..ebf062a 100644
+--- a/drivers/iokit/BoardGPU.cpp
++++ b/drivers/iokit/BoardGPU.cpp
+@@ -390,16 +390,36 @@ gpuStopped(const char * why)
+ 	}
+ }
+ 
++/*
++ * Boot-arg gpu_spin_us=N (0, the default: off): for the first N microseconds of a wait the core is asked every
++ * GPU_SPIN_STEP_US without giving up the processor, and only then as before, asleep 50 to 200 us between two looks. It
++ * takes the sleep's overshoot and the wake-up off a wait that ends within N, and costs a CPU for that long.
++ */
++static TUNABLE(uint32_t, gGPUSpinUs, "gpu_spin_us", 0);
++#define GPU_SPIN_MOST_US        10000u
++#define GPU_SPIN_STEP_US        5
++
+ /* Wait for the 3D core to be done with submission `fence`; with the lock held, which is let go of while waiting. */
+ static bool
+ gpuWait(uint32_t fence, uint64_t milliseconds)
+ {
+-	uint64_t began = mach_absolute_time(), patience;
++	uint64_t began = mach_absolute_time(), patience, spin = 0;
++	bool spun = false;
+ 
+ 	nanoseconds_to_absolutetime(milliseconds * NSEC_PER_MSEC, &patience);
++	if (gGPUSpinUs != 0) {
++		nanoseconds_to_absolutetime((uint64_t) MIN(gGPUSpinUs, GPU_SPIN_MOST_US) * NSEC_PER_USEC, &spin);
++		spin = MIN(spin, patience);     /* (a wait of no time is one look, as before) */
++		while (!gGPUReported && mach_absolute_time() - began < spin && !hakios_gpu_done(fence)) {
++			spun = true;
++			IOLockUnlock(gGPULock);
++			IODelay(GPU_SPIN_STEP_US);
++			IOLockLock(gGPULock);
++		}
++	}
+ 	for (uint32_t iter = 0;; iter++) {
+ 		if (hakios_gpu_done(fence)) {
+-			if (iter != 0) {
++			if (iter != 0 || spun) {
+ 				gGPUStat.waits++;
+ 				gGPUStat.waiting += mach_absolute_time() - began;
+ 			}

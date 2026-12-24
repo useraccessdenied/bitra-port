@@ -1,0 +1,95 @@
+/dts-v1/;
+
+// realme GT Neo 2 (bitra, RMX3370 / SM8250-AC). Started by tools/boards.py new from the phone's live tree
+// (android/roms/mainline/stock/stock.fdt), then corrected by hand. Panel: Samsung AMS662ZS01, DSI command
+// mode with DSC, 1080x2400. Everything here is unverified on this kernel until a run says otherwise.
+/ {
+	name = "bitra";                         // what the loader puts in /chosen/darwin-board
+	description = "realme GT Neo 2";
+	soc = "sm8250";
+
+	// Features are listed once their driver has been seen to work here. The first image only reads.
+	// gpu-a650: the GPU's profile, UNVERIFIED: the driver leaves it off at gpu=1 (and gpu=0 is the default); only
+	// adreno=N takes it, step by step (board/adreno.c, board/adreno_profile.h).
+	features = "cpufreq-epss", "display-scan", "gpu-a650", "touch-synaptics";
+
+	backlight {
+		type = "dcs";
+		panel-mode = "command";
+		min = <1>;
+		max = <2047>;
+		restore = <1174>;
+		bytes = <2>;
+		byte-order = "msb-first";
+	};
+
+	// The keys: SPMI slave << 8 | the high byte of the peripheral's registers. The PM8150's power-on block
+	// is at 0x800 in Linux's pm8150.dtsi (the tool read 0x808 from the vendor tree: to be checked).
+	buttons {
+		pon = <0x808>;
+		pon-name = "the PM8150's power-on block";
+		volume-up = <0x0c5>;
+		volume-up-name = "GPIO6 of the PM8150";
+	};
+
+	// Synaptics S3908 (TouchComm v1) on QUP1 SE5 (I2C, 0x4b). Clocks and votes from Linux
+	// drivers/clk/qcom/gcc-sm8250.c (tools/qupclocks.py gcc-sm8250.c 1 5) and verified against
+	// the working bitra driver. Off by default (touchscreen=0); try touchscreen=-1 first.
+	touch {
+		serial-engine = <0x00a94000>;
+		clocks = <0x18004 0x18008 0x185fc>;
+		vote-register = <0x52008>;
+		votes = <18 19 20 21 27>;
+		bus-pins = <36 37>;
+		bus-function = <1>;
+		interrupt = <39>;
+		reset = <38>;
+		address = <0x4b>;
+		io-supply = "ldoc1";
+		analog-supply = "ldoc11";
+		analog-millivolts = <3000>;
+	};
+
+	// Frames shown by address (fb_flip, fb_scanout): the firmware's reservation 0x9c000000..0x9e300000 (Android's cont_splash_region,
+	// 35 MiB; the framebuffer 0x9c000000 is its first 10.4 MiB). The other buffers are this kernel's own memory.
+	screen {
+		statusbar-leading-shift = <0>;
+		flip-region = <0x2300000>;
+	};
+
+	// The loader finds the framebuffer ABL left lit (Mu's log: display 1080 x 2400 at 9c000000).
+	loader {
+		fb-base = <0x9C000000>;
+	};
+
+	// The GPU, for the feature "gpu-a650": Adreno 650 of the SM8250. From the phone's tree (stock.dts: qcom,kgsl-3d0@3d00000,
+	// gpu-opp-table_v2, qfprom@780000, reserved-memory pil_gpu_region), Linux (a6xx_catalog.c, sm8250.dtsi) and the
+	// phone's vendor kernel (kona: adreno-gpulist.h, debugcc-kona.c). Unverified on this kernel.
+	gpu {
+		model = "Adreno 650";
+		chip-id = <0x06050002>;         // qcom,chipid; Linux's A650 (0x06050002)
+		firmware = "fw-bitra";          // a650_gmu.bin and a650_sqe.fw (version >= 0x095) from linux-firmware;
+		                                // a650_zap.mdt and a650_zap.b02 from this phone's /vendor/firmware (signed for it)
+		gmem-kb = <1152>;               // SZ_1M + SZ_128K (Linux; the vendor's "verified 1152kB")
+		primitive-fifo = <0x00300000>;  // the vendor's prim_fifo_threshold; with the driver's bit 9, Linux's 0x00300200
+		hang-cycles = <0x1fffff>;       // Linux's for the A650 (the vendor's a650v2 has 0x3ffff)
+		speed-fuse = <0x19b>;           // gpu_speed_bin@19b of the corrected copy (0x784000), bits = <5 3>
+		speed-fuse-bits = <3>;
+		gaming-fuse = <0>;              // none on the SM8250
+		highest-bank-bit = <16>;        // qcom,highest-bank-bit and Linux's sm8250_data; 15 with LPDDR4X (vendor a6xx_init)
+		gcc-debug-gpucc = <0x163>;      // gpu_cc_debug_mux in debugcc-kona.c
+		zap-memory = <0x8e21a000>;      // pil_gpu_region: reg 0x8e21a000, 0x2000 (its name says 8681a000, Linux's sm8250.dtsi
+		                                // place; the phone's and Linux's sm8250-oneplus-common.dtsi have 0x8e21a000)
+		zap-must-authenticate;          // unverified: nothing presumed left by the firmware is relied on
+		speeds-khz = <305000 400000 441600 490000 525000>;      // gpu-opp-table_v2, those of every speed bin (0 to 4)
+		speed-levels = <64 128 144 192 224>;                    // their opp-microvolt (RPMh levels)
+		default-speed = <1>;            // 305 MHz: the vendor's qcom,initial-pwrlevel of speed bin 0
+	};
+
+	// How ./bench starts this phone.
+	boot {
+		fastboot-product = "kona";
+		cpus = <8>;
+		bootargs = "cpufreq=1", "gpu=0";     // gpu=0: the A650 stays off (adreno=N takes it, step by step)
+	};
+};
