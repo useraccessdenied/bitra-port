@@ -35,3 +35,31 @@ Darwin root first reflashed (tools/push-darwin-window.py: 5 chunks of 1 GiB, eac
 ## D32 (built and staged 2026-12-24, NOT booted): scanout slots and flip buffers from the loader's low region
 `bitra-d32.img` 16a4e5d9...39cd (hakios/main branch `bitra-d31`, commit "D32"). Boot-args as D31. The loader already keeps 128 MB below 4 GB for the kernel (`lowdma=0xf7bf0000 lowdma_mb=128`, nothing uses it with wifi=0); the kernel's window is above 4 GB, so its own pieces below 4 GB never existed. New: `MiniIOSurfaceLowPool()` (MiniIOSurface.cpp) maps the top `lowdma_scan_mb` (80) MB of that region Normal non-cacheable once (`ml_io_map_wcomb`, hakios_normal_nc range left open over it so user/GPU mappings are Normal too), carves 4 scanout slots (11056 KB, `IOMemoryDescriptor::withPhysicalAddress`; surfaces' `memory` is now an IOMemoryDescriptor, user mappings add kIOMapWriteCombineCache for these) and the 2 flip buffers (10 MB). Switch: `lowdma_scan=0` turns it off. Not for use with wifi=1.
 Look for: `lowdma_scan: 80 MB ... mapped`, `a 1125x2436 frame of the window server's ...: in one piece, for the display controller`, `flipping:` lines (`buffer N from the loader's low region`), then fps (copy gone?) and `AN UNDERRUN` (flipping then undone). Risks: cache aliasing of the region (UEFI had it mapped cacheable before; stale dirty lines), a user/GPU mapping that is not Normal-NC (Device alignment faults in bzero/memcpy), GPU SMMU mapping of the surface pages.
+
+## Test plan for when the phone is back (prepared 2026-12-24, nothing here has run on hardware)
+
+State: the phone is in Alpine on userdata; the Darwin root (`system27-d7.apfs`) is in `super` at +64 MiB (verified by readback); `bitra-d32.img` is staged on the Mac. Each boot needs the owner's "go" for that image (CLAUDE.md). Every image is a RAM boot that writes nothing to flash.
+
+| order | image | sha256 | what it changes | what to read |
+|---|---|---|---|---|
+| 1 | `bitra-d32.img` | 16a4e5d9...039cd | scanout slots and flip buffers from the loader's low region (`lowdma=`), write-combined | `lowdma_scan: 80 MB ... mapped`; "in one piece, for the display controller"; `flipping: buffer N from the loader's low region`; `fps:` lines; `AN UNDERRUN`; any panic or bus hang |
+| 2 | `bitra-d33.img` | 84cfd942...6b28 | D32's kernel + `gpu_exact=0` (one pipeline-idle wait less per GPU submission) | same, and compare `fps:` and `tl: q` against D32 |
+
+`bitra-d33.img` is built (`work/bitra-images/`, build-d33.log) but not staged: `bitra-agent stage bitra-d33.img --sha256 84cfd9429075477640e7c85a0546539536b3128d55adce946f15ad5c96676b28 < bitra-d33.img` when the Mac is reachable.
+
+Read the rings after each run (the kernel ring is 8 MiB): `insmod /root/xnulog.ko pa=0xf4100000 size=0x800000` and `pa=0xf4000000 size=0x100000` for the loader's; header 64 bytes, then text; grep on the phone, do not `get` the whole file.
+
+If D32 does what it should, in order of what to look at next:
+1. flipping on and no underrun: the frame copy is gone; compare the fps median with D31's ~30 (17-60 while moving).
+2. flipping on, underruns: the low region's mapping or the pipe's fetch timing; try `lowdma_scan_mb=` smaller, or `fb_flip=0` to keep the pool but copy.
+3. flipping off, "no piece": the pool did not map; read the `lowdma_scan:` line for why.
+4. panic or alignment fault in bzero/memcpy on a pool address: the mapping is Device; the `hakios_normal_nc_lo/hi` window did not take effect (pmap).
+5. `lowdma_scan=0` returns to D31's behaviour.
+
+Not in either image (needs a decision or a measurement first):
+- `metal_fp32` (branch `bitra-f-shaderfp32`, commit aaa9aaf): widens half reciprocal and divide to float for the pale-icon hypothesis; not compiled (needs the host Mesa tree, `libair.a`, and `llvm-as`). Adds nothing to a boot until it builds.
+- `mdp_clock`: the display clock's source and divider read as 460 MHz if `disp_cc_pll0` is 1380 MHz; raising it to 345 or 400 could slow it. Measure `disp_cc_pll0` first.
+- GPU submission costs left from the audit: the kernel's duplicate cache invalidates (adreno.c ~5502, render.cpp ~1224) matter little because Arcturus already uses its quick batch start after the first init; fence polling at 50-200 us is the remaining one.
+- `console_screen=1` is on in both images; it is not known whether the kernel still paints to the panel while the UI runs. If fps stays low with flipping on, test `console_screen=0`.
+
+Patches and the (gitignored) board dts for D31/D32 are exported to `uefi/hakios-bitra/d31-d32/` (git format-patch from 0ebfd9b, plus `dts-bitra/`).
