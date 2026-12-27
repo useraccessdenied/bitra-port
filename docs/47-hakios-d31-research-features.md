@@ -97,3 +97,5 @@ Do not copy: their static thresholds, replacing timing with rules, a7xx-only com
 
 ### D35 (D34 + `fb_hz=120`, commit 7317591, sha 1fbc8b42...)
 The 60 cap was `fb_hz`'s default (60), the refresh the driver tells the window server; not `CA_FRAME_RATE_POLICY`. D35: 158 `fps:` samples while moving, median 119.95, min 93.5, p90 120.1, max 121.6; all frames in scanout (601 of 601); 0 underruns, 0 flushes not taken, no panics. The one low 5 s window (242 frames, 48 a second) is a quiet stretch, not a stall (the ring shows 0 swaps waiting). Not judged yet: how it looks (tearing, smoothness): needs the owner's eyes.
+
+**Correction (2026-12-27, D35 run 2):** the owner saw no picture on D35. The ring (31 `fps:` samples, median 118.6; all frames in scanout; 0 underruns; every flush taken) cannot see the panel, so the fps/scanout results above are the driver's counts, not proof the screen shows the UI. D32-D34 were not watched closely and may have been dark as well. Bisect planned: D36a `fb_scanout=0` (CPU copy into the low-region flip buffers), D36b `fb_flip=0` (D31's display path).
