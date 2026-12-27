@@ -82,3 +82,15 @@ Ideas, ranked (all apply to a6xx as-is unless noted):
 8. Merge passes whose attachment sets differ (needs a6xx adaptation, medium to high risk).
 
 Do not copy: their static thresholds, replacing timing with rules, a7xx-only commands (`CCU_RESOLVE`, `RB_RESOLVE_CNTL_3`), excluding framebuffer-fetch passes from binning, or the serialized batch layer.
+
+## Boot results D32, D33, D34 (2026-12-27)
+
+| image | scanout pieces | frames in scanout | fps while moving (median / min / max) | underruns |
+|---|---|---|---|---|
+| D32 | 4 x 11056 KB: too small, "no piece put aside free" x3 | 0 | 24.8 / 16.3 / 146.7 (69 samples) | 0 |
+| D33 (D32 + `gpu_exact=0`) | same | 0 | 27.0 / 11.1 / 60.0 (46) | 0 |
+| D34 (D32 + 1 MB room per piece) | 4 x 12016 KB, "in one piece, for the display controller" x3 | all (e.g. 301 of 301) | 60.0 / 56.5 / 61.8 (158) | 0 |
+
+- Cause of the D32/D33 miss: the pieces were `PAGE + round_page(4608*2436 + 64 KB)` = 11056 KB, the window server's frames asked for `IOSurfaceAllocSize` 11567104 (+ state page = 11300 KB). Fix: 1 MB of room (`MiniIOSurfaceSetScanout`, commit e07652e on `bitra-d31`).
+- D34 holds 60 fps with no underruns and no panics. `gpu_exact=0` did not help on its own (D33). The 60 cap is probably `CA_FRAME_RATE_POLICY=2`; the panel scans at ~121.7 Hz, so 120 needs a policy/CA change.
+- Reading the rings: use `grep -a`; the text has binary bytes and plain grep prints nothing.
