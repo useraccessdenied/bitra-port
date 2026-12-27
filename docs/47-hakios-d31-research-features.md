@@ -94,3 +94,6 @@ Do not copy: their static thresholds, replacing timing with rules, a7xx-only com
 - Cause of the D32/D33 miss: the pieces were `PAGE + round_page(4608*2436 + 64 KB)` = 11056 KB, the window server's frames asked for `IOSurfaceAllocSize` 11567104 (+ state page = 11300 KB). Fix: 1 MB of room (`MiniIOSurfaceSetScanout`, commit e07652e on `bitra-d31`).
 - D34 holds 60 fps with no underruns and no panics. `gpu_exact=0` did not help on its own (D33). The 60 cap is probably `CA_FRAME_RATE_POLICY=2`; the panel scans at ~121.7 Hz, so 120 needs a policy/CA change.
 - Reading the rings: use `grep -a`; the text has binary bytes and plain grep prints nothing.
+
+### D35 (D34 + `fb_hz=120`, commit 7317591, sha 1fbc8b42...)
+The 60 cap was `fb_hz`'s default (60), the refresh the driver tells the window server; not `CA_FRAME_RATE_POLICY`. D35: 158 `fps:` samples while moving, median 119.95, min 93.5, p90 120.1, max 121.6; all frames in scanout (601 of 601); 0 underruns, 0 flushes not taken, no panics. The one low 5 s window (242 frames, 48 a second) is a quiet stretch, not a stall (the ring shows 0 swaps waiting). Not judged yet: how it looks (tearing, smoothness): needs the owner's eyes.
