@@ -64,3 +64,21 @@ Not in either image (needs a decision or a measurement first):
 - `console_screen=1` is on in both images; it is not known whether the kernel still paints to the panel while the UI runs. If fps stays low with flipping on, test `console_screen=0`.
 
 Patches and the (gitignored) board dts for D31/D32 are exported to `uefi/hakios-bitra/d31-d32/` (git format-patch from 0ebfd9b, plus `dts-bitra/`).
+
+## Planner comparison: Arcturus render.cpp vs the NativeMetal planner (2026-12-27)
+
+Source: a read-only review of the public Snapdragon8Elite-Hackintosh repo (`metal-v2/unixnu-nativemetal/`, its own licence is BSD-2-Clause-Patent; the repo root is MIT) against `graphics/arcturus/src/render.cpp` and `command.cpp`. Code was read, nothing was measured. Their target is an Adreno 740 (3 MiB GMEM); ours is an Adreno 650 (1.125 MiB). Do not copy their thresholds: "more than 4 tiles goes to sysmem" would demote nearly every full-screen pass on the 650.
+
+Ours decides GMEM vs sysmem when the pass opens, from draws, tile count and measured time (`render.cpp:3817-3857`, `likeVerdict` in `command.cpp:418`). Theirs uses static rules after the whole pass is known and has no timing feedback. Check `CommandBuffer::passTimes()` before changing anything: it says whether the planner matters for the 17-60 fps.
+
+Ideas, ranked (all apply to a6xx as-is unless noted):
+1. Let timing veto GMEM. `likeVerdict` only promotes; a pass at the minimum weight always gets tiles (`render.cpp:3844`). Add a sysmem probe.
+2. Put load/store actions and UBWC into `tuneKeyOf` (`render.cpp:2547`), which now hashes only size and formats.
+3. Keep binning for partial-screen passes. The grid moves to the draw area and disables binning when its corner is not 0,0 (`render.cpp:4540-4546`).
+4. Re-pick the bin width at close if nothing fetched the framebuffer (`gmemTiles`, `render.cpp:2477`). Estimated 4 to 2 tiles for a 700x700 draw area on a 1080-wide target.
+5. Skip binning when it cannot pay (they need at least 3 tiles and 4 draws, or 2 tiles and 8 draws). Tune on the phone.
+6. Chain adjacent GMEM passes without the cache-mode restore (needs a6xx adaptation, `render.cpp:2946-2951`).
+7. Flush for copies only on a real conflict (needs a6xx adaptation, high corruption risk).
+8. Merge passes whose attachment sets differ (needs a6xx adaptation, medium to high risk).
+
+Do not copy: their static thresholds, replacing timing with rules, a7xx-only commands (`CCU_RESOLVE`, `RB_RESOLVE_CNTL_3`), excluding framebuffer-fetch passes from binning, or the serialized batch layer.
