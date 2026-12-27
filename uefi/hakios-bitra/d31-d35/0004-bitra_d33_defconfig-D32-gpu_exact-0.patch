@@ -1,0 +1,81 @@
+From 02b08c1226a93a6189460a4bbfcda5e7a492de3a Mon Sep 17 00:00:00 2001
+From: useraccessdenied <useraccessdenied@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 17:22:36 +0530
+Subject: [PATCH 4/6] bitra_d33_defconfig: D32 + gpu_exact=0
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ arch/arm64/configs/bitra_d33_defconfig | 61 ++++++++++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+ create mode 100644 arch/arm64/configs/bitra_d33_defconfig
+
+diff --git a/arch/arm64/configs/bitra_d33_defconfig b/arch/arm64/configs/bitra_d33_defconfig
+new file mode 100644
+index 0000000..b6ab1a1
+--- /dev/null
++++ b/arch/arm64/configs/bitra_d33_defconfig
+@@ -0,0 +1,61 @@
++# D33 (= D32's kernel + gpu_exact=0: the core no longer waits for the pipeline to idle before noting a submission's time -- one idle wait less per submission; tl: q times then include the command processor running ahead). Run D32 first, D33 second, and compare the fps: lines.
++# D30: D26 base + metal_paths=0 (CoreAnimation path-renderer draws all drawn, not cut to the CPU map) + metal_trace=1 (800 draw kinds) + the probe job --halves (R32Float additive blend test), 200 s
++# D26: probe selects the A650 chip profile (D25: it ran A635 constants and hung); halves + full probe, 480 s
++# D25: D24 minus metal_fmt, tl_console, metal_px (log volume wrapped the 1 MiB ring and lost the probe lines); 240 s run
++# D23: D22 + metal_px=1 (pixel min/max sampling of colour attachments) + adreno_speed=5 (GPU 525 MHz, the GMU votes the level)
++# D8 (NOT sent to the phone without the owner's go): D7's Darwin 27.2 root switch (flashboot.apfs md0, root26-gl.apfs md1 on /hakios, system27-d6.apfs flashed read only) with the Adreno 650 KEPT for user space:
++# gpu=1 adreno=22 adreno_keep=1 as bitra_gpu_u4 (HakiosGPU starts; no kernel selftest). The small image runs /hakios/bin/gpu_submit_test, then /hakios/bin/gl_test (Mesa freedreno OSMesa) from its rc.jobs (darwin/userland/rc.jobs.gl).
++# Nothing is written to storage (no ufs_write, no apfs write volume, no var_store); the GPU is the only change from D7. (bitra_d7 + the GPU lines of bitra_gpu_u4; gpu=0 of D7 is replaced, not repeated)
++# (md1) on /hakios, init (root_apfs=ufs_darwin) mounts the flashed system27-prune.apfs (super + 64 MiB, read only) on /flash, finds launchd.darwin, and switches root to it; then Darwin's launchd with our job list.
++# (as bitra_gpu15 -- the chain of gpu16 follows)
++# (as bitra_first -- UFS read only, return to the loader after 75 s -- with only what is named here changed)
++# The first run of the realme GT Neo 2 (bitra, SM8250) under OpenDuet: one core, nothing of the phone's own parts started
++# except what this run is about -- the kernel's own UFS driver reading LUN 0 behind the SMMU bypass bank, read only
++# (Documentation/porting.md, step 4; docs/34 and docs/27 of bitra-port). The root is tools/qemu-root.sh's, made of
++# nothing of Apple's. It asks for nothing that writes: no ufs_write, no touch power, no GPU, no backlight changes.
++include debug
++systrace=0                # debug sets 1: backboardd and lsd then fill the 1 MiB log ring with 9000 syscall lines and the GPU test output is lost (D8b)
++cpus=8                    # D10: all eight cores (kernel on core 0, PSCI CPU_ON for the rest, as image AL of 2026-11-26)
++gpu=0                   # as bitra_gpu_u4 (adreno=22 below drives the 3D core; gpu=1 would be ignored)
++arcturus=1                # D15: IOAcceleratorES gets MetalPluginName (publishAccelerator); log "ArcturusEngine: arcturus=1: bound ArcturusDevice"
++wifi=0
++cpufreq=1                # D22: EPSS to the top rows + load governor (iOS 16.5: +19% on a loop)
++ddr=0
++adsp=0
++sound=0
++cam=0
++haptic=0
++sensors=0
++backlight=0
++touchscreen=1            # D14: touch driver, steps 1-7
++buttons=0
++battery=0
++thermal=2                # D22: TSENS read each second, EPSS rows stepped down at 70 C (cleared 62 C), floor at 95 C
++ufs=2                   # the loader's page for the storage, with its own table of unit0 (OpenDuet has no Block I/O)
++ufs_native=1            # this kernel's own transfer list in the controller, proved with a TEST UNIT READY
++root_apfs_part=super       # the window lives inside the GPT partition named super
++root_apfs_off=0x4000000    # 64 MiB in: the vendor image at the start is never read through it
++root_apfs_expect=193032    # the partition must start at this 4 KiB block (the 2026-11-27 GPT), else refused
++root_apfs_size=0x112bc1000   # system27-d7.apfs: 4609282048 bytes (RenderBox + CoreImage metallibs)
++root_apfs=ufs_darwin          # the Darwin root volume on the flash window: init switches root to it (init/init.c flash_root)
++smmu_dump=1             # the SMMU's stream groups read and said by the loader (nothing written without smmu_bypass)
++smmu_bypass=1           # the last context bank a bypass bank and the UFS streams through it, if no group has them
++console_screen=1        # the kernel's log on the panel (OpenDuet's GOP: the framebuffer ABL left lit, 1080 x 2400)
++console_scale=2
++rd=md0                  # the root is the RAM disk (tools/qemu-root.sh)
++loader_return_after=300
++adreno=22
++adreno_keep=1              # the 3D core is not stopped after the last step; the HakiosGPU service starts
++adreno_fb_hold=10         # seconds the frame is held on the panel before the console comes back (as bitra_gpu_u4)
++adreno_pause=300          # ms after each announcement of the newest step (step 22) (as bitra_gpu_u4)
++fbtrace=12            # D11: what backboardd sends to the framebuffer stand-in (default 3)
++surftrace=24
++touch_poll_all=1       # read the chip on every poll, not waiting for the interrupt pin (first runs, as drivers/board/synaptics.c advises)
++touch_pins=1            # D14: the kernel itself sets SDA/SCL (function 1, pull-up) and releases reset (GPIO 38) through TLMM writes, each logged first; INT (GPIO 39) is never written (drivers/board/synaptics.c)
++gpu_recover=1            # a submission the core never finishes: the core is reset and given work again (adreno.c hakios_gpu_recover)
++metal_noubwc=1            # no compressed (UBWC) textures: tests the colour suspect in hm_compress
++adreno_speed=5            # GPU speed step 5 = 525 MHz (default 1 = 305); the GMU does the PLL and rail votes
++tl_console=1            # D31: touch/frame timing lines (fps:), room for them in the 8 MiB ring
++exec_env=backboardd:CA_FRAME_RATE_POLICY=2
++exec_env=SpringBoard:CA_FRAME_RATE_POLICY=2
++gpu_exact=0
+-- 
+2.98.0
+

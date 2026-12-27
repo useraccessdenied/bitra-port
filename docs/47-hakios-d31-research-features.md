@@ -63,7 +63,7 @@ Not in either image (needs a decision or a measurement first):
 - GPU submission costs left from the audit: the kernel's duplicate cache invalidates (adreno.c ~5502, render.cpp ~1224) matter little because Arcturus already uses its quick batch start after the first init; fence polling at 50-200 us is the remaining one.
 - `console_screen=1` is on in both images; it is not known whether the kernel still paints to the panel while the UI runs. If fps stays low with flipping on, test `console_screen=0`.
 
-Patches and the (gitignored) board dts for D31/D32 are exported to `uefi/hakios-bitra/d31-d32/` (git format-patch from 0ebfd9b, plus `dts-bitra/`).
+Patches and the (gitignored) board dts for D31/D32 are exported to `uefi/hakios-bitra/d31-d35/` (git format-patch from 0ebfd9b, plus `dts-bitra/`).
 
 ## Planner comparison: Arcturus render.cpp vs the NativeMetal planner (2026-12-27)
 
