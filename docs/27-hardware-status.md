@@ -1,5 +1,7 @@
 # 27 — Hardware status tracker (mainline 7.2.0 on realme GT Neo 2 / bitra)
 
+> **2026-12-31:** the installed OS is now LineageOS 24 on android17-6.18 (see docs/TOH.md for its status). The rows below describe mainline Alpine as it was before removal.
+
 Single place to see what works. **Keep this file updated** whenever hardware is found, tested or fixed (date + evidence).
 Last full review: **2026-11-22** (quick tests of keys, haptics, NFC, suspend the same day), kernel `7.2.0-g593dc521516f-dirty` + DT `dac11722c`, boot image `a-7.img`, Alpine 3.24 on `userdata`.
 

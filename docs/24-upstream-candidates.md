@@ -32,3 +32,10 @@ Notes for sending:
   unbind/bind while the per-bind state is destroyed. Check each against drm-misc-next before sending; the DRM tree renamed
   `drm_atomic_state` -> `drm_atomic_commit` in this base, so patches may need a rebase.
 - Evidence for each: docs/23-display-soak.md (stacks, N values), tools/soak.sh `failnth`, tools/bitra-failnth.c.
+
+## qdsp6 q6asm playback restart and pointer (2026-12-31, android17-6.18, not yet submitted)
+
+- `q6asm.c`: basic responses for DATA_CMD_EOS/READ_V2/WRITE_V2 were treated as unexpected, causing command timeouts on
+  stop/restart. Ignore them; reset buffer indices on map; export an atomic hardware pointer.
+- `q6asm-dai.c`: backport of upstream appl_ptr-driven playback (`.ack`), on the android17-6.18 tree. Check what mainline
+  already has before sending anything.
