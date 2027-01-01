@@ -39,3 +39,9 @@ Notes for sending:
   stop/restart. Ignore them; reset buffer indices on map; export an atomic hardware pointer.
 - `q6asm-dai.c`: backport of upstream appl_ptr-driven playback (`.ack`), on the android17-6.18 tree. Check what mainline
   already has before sending anything.
+
+## msm/dpu: vblank IRQ lost after one pingpong timeout (2027-01-01, android17-6.18, not yet submitted)
+
+`_dpu_encoder_phys_cmd_handle_ppdone_timeout()` unregisters the RDPTR callback while `vblank_refcount` stays
+positive, so present timestamps freeze after a resume. Leave IRQ transitions to `control_vblank_irq`
+(`android/work/suspend/0002`). Installed, not yet exercised by a real sleep/wake test. Check drm-misc-next first.

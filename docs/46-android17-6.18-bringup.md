@@ -96,6 +96,60 @@ in 160-327 periods. Speakers still have no volume cap or protection.
    `transfer()`: no MonoPipe, no I/O thread (same patch 0003, superseding the blocking-pipe variant in 3). Measured 48030
    frames/s, DSP queue empty 1 time in 472 periods; owner: smooth.
 
-Still different from the vendor 4.19 build (not causes of this, but open): no amplifier boost/current tuning or factory
-trims from `tfa98xx.cnt`, no speaker protection, 16-bit instead of 24-in-32 link, and `tfa987x.c` writes TFA9874 DCVOS to
-register 0x70 instead of 0x76 (latent: the DT gives no value).
+### Amplifier settings and attenuation (2026-12-31)
+
+`tfa987x.c` now writes, on TFA9874 0x0c74: the vendor's factory trims; on `realme,bitra` the boost/current settings
+of the `tfa98xx.cnt` speaker profile, and INPLEV (6 dB attenuation in the amplifier). Boost voltages are only lowered
+from reset (second boost code 63 -> 51 top / 55 bottom; first stays 30); coil current 15 -> 12. DCVOS now goes to
+register 0x76, not 0x70. All registers read back as intended on both amplifiers; playback without errors. Loudness
+and quality not yet judged by the owner. Reviewed by claude-max and agy.
+
+Superseded by the next section (protection modules in the DSP, 24-bit link).
+
+### NXP speaker protection in the ADSP (2027-01-01)
+
+The stock ADSP firmware, which this ROM already boots, contains NXP's `tfadsp 08.06.03` capi modules. So the
+original algorithm runs, nothing is reimplemented. What stock did, and where it now lives:
+
+| Stock | Here |
+|---|---|
+| AFE topologies `0x1000B910` (RX, module `0x1000B911`) and `0x1000B909` (TX, module `0x1000B912`) | `q6afe.c`, set on the Tertiary MI2S ports |
+| Settings of ACDB device 15 (speaker, 48 kHz) and 102 (feedback), `Speaker_cal.acdb` | `android/scripts/extract_tfadsp.py` -> `qcom/sm8250/realme/bitra/tfadsp-speaker.bin` (untracked) |
+| Feedback port started by the HAL | `q6afe.c` starts `TERTIARY_MI2S_TX` (SD0) with the RX port |
+| Per-unit resistance (message `0x008105`) from the amplifier's MTP | `tfa987x.c` reads register 0xf5, `q6afe.c` sends it |
+| 24 bit in 32-bit slots, TDM slots of `tfa98xx.cnt` | `sm8250.c` fixup and bit clock, `tfa987x.c` |
+
+- The tuning is in the ACDB, not in `tfa98xx.cnt`: the container's speaker profile has only amplifier registers.
+- The DSP refuses to start the TX port when its module is enabled first: start the port, then send the enable.
+- No custom topology registration was needed.
+- Shown: the RX module reads back enabled (`0x1000B920` = 1); it rejects unknown parameters, so the stock
+  records were checked. A `set` for an unknown *module* is accepted: a plain OK proves nothing.
+- **Not shown:** that the algorithm processes the audio or uses the feedback. `GET_RESULT` (`0x1000B922`) answers
+  with 40 zero bytes for every NXP query, also during playback. The 6 dB attenuation therefore stays.
+- Protection is all or nothing: without calibration, feedback or a complete table the RX module is disabled.
+- Stock's Android-side sound effects, the `receiver` (earpiece) profile and volume-dependent ADM calibration are
+  not covered.
+
+Backlight: `drm_hwcomposer` and the light HAL keep level 16 of 2047 or more while the display is on (0.0 used to
+black out the screen); screen off still goes through `bl_power`.
+
+### Sensors, NFC, updater (2027-01-01)
+
+- Sensors: `bitra-hals/sensors` talks to the SLPI's Sensor Core over QRTR; `hexagonrpcd-bitra` serves its files.
+  `stage_ssc.py` puts this phone's registry outside git. Accelerometer verified; the others only listed or idle.
+- NFC: `nxp-nci-cdev` (raw `/dev/nxp-nci`) replaces `nxp-nci_i2c`; firmware download needs two explicit opt-ins.
+  An install that first booted without the NFC feature keeps `com.android.nfc` disabled in `/data`.
+- `a17_update.py` missed blocks when a partition grew: space outside the old partitions is zero in the image files
+  but not on the phone. It now always writes newly claimed blocks.
+- Pending: the DPU vblank fix (`android/work/suspend/0002`) is applied to the kernel tree but needs a new boot image.
+- Installed 2027-01-01: boot image `releases/a17-install/android-install3.img` (kernel #8, DPU vblank fix; previous
+  `android-install2.img`), flashed with `scripts/a17_flash_boot.py` (readback checked), and 24 SSC sensors listed
+  (motion, orientation, step, gesture and rear-light ones await a physical test).
+- Builds need a unique `BUILD_NUMBER` (`scripts/a17_build.py`): with a fixed `eng.<user>` the fingerprint never
+  changes, Android keeps manifests parsed by earlier builds, and `com.android.nfc` lost `persistent`.
+- Audio routes (`android/work/audio-routes` 01, 02, 04, 05, with review changes): the audio HAL sets the mixer
+  routes itself, capture is MM2 at 48 kHz stereo from ADC1 and ADC4. Verified: 3 playbacks, a 25 s stereo
+  recording with the ringtone audible in it. Not shipped: earpiece (no policy port) and headset (patch 03 could
+  stop the sound card from registering; needs rework).
+- Power cut during `a17_update.py`: the phone stayed in the rescue system; `a17_update.py --resume` finished it.
+- Held back: `android/work/thermal-power` (review found that every new ADC zone would fail to read).

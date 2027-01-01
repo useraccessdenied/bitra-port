@@ -26,7 +26,7 @@ Status date: **2026-12-31**. Compiled from the docs only; nothing was run on the
 |---|---|---|---|---|---|
 | Display panel (AMS662ZS01, DSI cmd, DSC) | Working; PLL warnings at boot, no ESD check [27] | Working: boot animation and welcome screen seen [46] | Partial: visible with CPU copy; dark with direct scanout [47] | Working: framebuffer [34] | Working [LR/display-live] |
 | Refresh rate, 120 Hz | Working: ~121 fps [29] | Partial: render range now 0-120 (2026-12-31); actual frame rate not measured [46] | Partial: 120 fps counted but panel dark; ~37 fps when visible [47] | n/a | Working: 120 and 60 Hz, no 90 Hz mode [LR/display-live] |
-| Backlight | Working: 0..2047 [27] | Untested `nd` | Not started `nd` | n/a | Working [LR/display-live] |
+| Backlight | Working: 0..2047 [27] | Working: minimum level 16, 0 no longer blanks (measured 2027-01-01) | Not started `nd` | n/a | Working [LR/display-live] |
 | Pixelworks Iris5 | Not started: bypassed on purpose [27] | Not started `nd` | Not started `nd` | n/a | Not started: no driver bound on stock [LR/dt-gap] |
 | GPU Adreno 650 | Working: GLES and Vulkan, hang recovery; hours-long soak open [29] | Partial: Mesa 26.1 composes the UI [46]; browser content black (owner report) | Partial: draws the UI, slow [47] | n/a | Working: used as reference [40] |
 | Touch (Synaptics S3908) | Partial: works incl. double-tap wake; gesture setup and pressure missing [22][27] | Working: fixed in t15 [46] | Working [34] | Not started `nd` | Working [LR/standby-live] |
@@ -39,9 +39,9 @@ Status date: **2026-12-31**. Compiled from the docs only; nothing was run on the
 | Block | (a) Mainline | (b) Android 17 | (c) HakiOS | (d) UEFI | (e) Downstream A16 |
 |---|---|---|---|---|---|
 | Sound card / ADSP audio | Working [27][31] | Partial: card registers, frames reach the PCM (2026-12-31); once missing on a first boot [46] | Not started `nd` | n/a | Working [LR/audio-media-sms-live] |
-| Speakers (2x TFA9874) | Working; no speaker protection [27][31] | Untested: playback runs since the codec fix (2026-12-31), not yet confirmed by ear | Not started `nd` | n/a | Working [LR/audio-media-sms-live] |
+| Speakers (2x TFA9874) | Working; NXP protection modules loaded in the ADSP, effect not verified; -6 dB cap kept [46] | Partial: plays, NXP protection and feedback set up on each playback (2027-01-01); effect and loudness not verified | Not started `nd` | n/a | Working [LR/audio-media-sms-live] |
 | Earpiece (top TFA9874, receiver profile) | Not started: needs per-amp control [LR/audio] | Not started `nd` | Not started `nd` | n/a | Working: used in calls [LR/audio-calls] |
-| Microphones | Partial: bottom works, stereo/top details open [27] | Untested `nd` | Not started `nd` | n/a | Working: stereo record [LR/audio-media-sms-live] |
+| Microphones | Partial: bottom works, stereo/top details open [27] | Working: both mics record in stereo through Recorder, speaker playing at the same time (2027-01-01); sound quality not judged | Not started `nd` | n/a | Working: stereo record [LR/audio-media-sms-live] |
 | Headset / USB-C audio (FSA4480) | Untested: mux probes only [27] | Untested; USB audio link removed from the DT [46] | Not started `nd` | n/a | Untested [LR/audio-media-sms-live] |
 | FM radio (RTC6226) | Not started: skipped [27] | Not started `nd` | Not started `nd` | n/a | Untested [LR/audio] |
 
@@ -56,7 +56,7 @@ Status date: **2026-12-31**. Compiled from the docs only; nothing was run on the
 | Modem: voice calls | Broken: calls connect, no audio [42] | Not started `nd` | Not started `nd` | n/a | Working: four calls captured [LR/audio-calls] |
 | SIM | Partial: one SIM ready on LTE; dual SIM not shown [42] | Not started `nd` | Not started `nd` | n/a | Working [LR/audio-media-sms-live] |
 | GNSS (inside the SDX55M) | Partial: live NMEA, 2D fix indoors; no app wiring [42] | Not started `nd` | Not started `nd` | n/a | Working: fix in 29 s, median 11 m [LR/gnss-live] |
-| NFC (NXP SN100, NCI) | Partial: detects a tag; NDEF and HCE untested [27] | Untested `nd` | Not started `nd` | n/a | Working: tag read [LR/nfc-live] |
+| NFC (NXP SN100, NCI) | Partial: detects a tag; NDEF and HCE untested [27] | Partial: service on with discovery running (2027-01-01); no tag test; HCE untested; chip firmware writes blocked | Not started `nd` | n/a | Working: tag read [LR/nfc-live] |
 
 ### Cameras and media
 
@@ -74,15 +74,15 @@ Status date: **2026-12-31**. Compiled from the docs only; nothing was run on the
 
 | Block | (a) Mainline | (b) Android 17 | (c) HakiOS | (d) UEFI | (e) Downstream A16 |
 |---|---|---|---|---|---|
-| Accelerometer (ICM-4x6xx) | Working; ready ~2 min after boot [27][32] | Not started: no sensor HAL [46] | Not started `nd` | n/a | Working [LR/sensors-live] |
-| Gyroscope (same chip) | Working through `ssccli` [27] | Not started [46] | Not started `nd` | n/a | Working [LR/sensors-live] |
-| Proximity (MN78911) | Partial: FAR read, NEAR not checked [27] | Not started [46] | Not started `nd` | n/a | Working [LR/sensors-live] |
-| Ambient light, front (MN78911) | Working [27] | Not started [46] | Not started `nd` | n/a | Working [LR/sensors-live] |
-| Ambient light, rear (MN29005) | Not started: libssc lacks the type [LR/sensors] | Not started [46] | Not started `nd` | n/a | Working [LR/sensors-live] |
-| Magnetometer (MMC5603) | Partial: readings, large offset [27][LR/sensors] | Not started [46] | Not started `nd` | n/a | Working [LR/sensors-live] |
-| Compass heading | Partial: value appears, accuracy unchecked [27] | Not started [46] | Not started `nd` | n/a | Untested: magnetometer checked, no heading test found |
-| Rotation (auto-rotate) | Working: owner-verified [27] | Not started [46] | Not started `nd` | n/a | Working: orientation codes match [LR/sensors-live] |
-| Step / motion triggers | Not started: not in libssc [LR/sensors] | Not started [46] | Not started `nd` | n/a | Working [LR/sensors-live] |
+| Accelerometer (ICM-4x6xx) | Working; ready ~2 min after boot [27][32] | Working: SSC over QRTR, gravity reads correctly (2027-01-01) | Not started `nd` | n/a | Working [LR/sensors-live] |
+| Gyroscope (same chip) | Working through `ssccli` [27] | Untested: listed by the SSC HAL, no readings taken yet | Not started `nd` | n/a | Working [LR/sensors-live] |
+| Proximity (MN78911) | Partial: FAR read, NEAR not checked [27] | Partial: reports FAR; NEAR not checked | Not started `nd` | n/a | Working [LR/sensors-live] |
+| Ambient light, front (MN78911) | Working [27] | Working: ~97 lux in a lit room, dark reads ~0 (2027-01-01); auto-brightness not judged | Not started `nd` | n/a | Working [LR/sensors-live] |
+| Ambient light, rear (MN29005) | Not started: libssc lacks the type [LR/sensors] | Untested: listed by the SSC HAL (2027-01-01) | Not started `nd` | n/a | Working [LR/sensors-live] |
+| Magnetometer (MMC5603) | Partial: readings, large offset [27][LR/sensors] | Untested: listed, no readings taken yet | Not started `nd` | n/a | Working [LR/sensors-live] |
+| Compass heading | Partial: value appears, accuracy unchecked [27] | Untested: rotation vectors listed (2027-01-01), heading not checked | Not started `nd` | n/a | Untested: magnetometer checked, no heading test found |
+| Rotation (auto-rotate) | Working: owner-verified [27] | Untested: accelerometer feeds it, not tried by hand | Not started `nd` | n/a | Working: orientation codes match [LR/sensors-live] |
+| Step / motion triggers | Not started: not in libssc [LR/sensors] | Untested: step, motion, pickup and glance sensors listed (2027-01-01) | Not started `nd` | n/a | Working [LR/sensors-live] |
 | Barometer, SAR, hall | Not fitted on this phone [LR/sensors] | Not fitted | Not fitted | n/a | Not fitted |
 
 ### Power and thermal
@@ -111,7 +111,7 @@ Status date: **2026-12-31**. Compiled from the docs only; nothing was run on the
 | Hardware RNG | Untested [27] | Partial: `/dev/hw_random` is a symlink hack [46] | Not started `nd` | n/a | Untested `nd` |
 | ADSP | Working [31] | Partial: sound card registers [46] | Not started `nd` | n/a | Working [LR/standby-live] |
 | CDSP | Partial: boots, no workload tested [27] | Not started `nd` | Not started `nd` | n/a | Working: runs and sleeps [LR/standby-live] |
-| SLPI | Partial: works; crashes and restarts on every resume [28] | Untested `nd` | Not started `nd` | n/a | Working [LR/standby-live] |
+| SLPI | Partial: works; crashes and restarts on every resume [28] | Working: serves sensors through hexagonrpcd | Not started `nd` | n/a | Working [LR/standby-live] |
 | MDSP / MPSS | Not fitted in the SoC role: the modem is an external SDX55M [27] | same | same | n/a | same |
 | Notification LED | Not fitted: no evidence of one [LR/dt-gap] | Not fitted | Not fitted | n/a | Not fitted |
 
